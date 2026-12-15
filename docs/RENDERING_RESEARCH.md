@@ -99,13 +99,19 @@ The actor wrapper is `include/bedrocktools/sdk/world/Actor.hpp`; it is not an of
 
 The signature unit test now checks that every catalog entry parses. This only validates pattern syntax; it does not prove a unique match exists in the installed Minecraft binary. The catalog is deliberately not wired into hooks yet. Before installing any hook, the exact target build must produce one unique match for each required signature and the function calling conventions must be independently confirmed.
 
+## Runtime signature diagnostics
+
+`src/mod/GameSignatureDiagnostics.cpp` performs a one-shot, read-only scan of the eight candidate signatures when the mod is enabled. It reports aggregate counts for unique, missing, and ambiguous matches in the Levi/Preloader log. Resolved addresses are not stored or called, and no hooks are installed. This is an intentional checkpoint: the exact 1.26.70 process can now report whether the reference patterns match before any native callback is attempted.
+
+The diagnostic scan is not proof that the function prototypes, offsets, or render state are correct. A unique byte-pattern match is necessary but not sufficient for safe hooking.
+
 ## Current status
 
 - [x] Android build and .levipack packaging pipeline previously succeeded.
 - [x] Red color and 1.2-block width defaults are represented in configuration.
 - [x] Pure box geometry helper implemented.
 - [x] Geometry tests added to CI.
-- [x] Candidate render/player signature patterns catalogued and syntax-tested (not runtime-validated).\n- [ ] Render hook and 3D line drawing integrated.
+- [x] Candidate render/player signature patterns catalogued and syntax-tested (runtime match counts are now logged).\n- [x] Read-only runtime signature diagnostics added; no hooks are installed.\n- [ ] Render hook and 3D line drawing integrated.
 - [ ] Nearby player filtering integrated.
 - [ ] In-game validation on 1.26.70.
 
