@@ -3,16 +3,15 @@
 #include <optional>
 
 #include "mod/Config.h"
-
 #include <pl/Mod.hpp>
 
-namespace clange_me {
+namespace player_beam {
 
-class ClangeMeMod {
-  public:
-    static ClangeMeMod &instance();
+class PlayerBeamMod {
+public:
+    static PlayerBeamMod &instance();
 
-    ClangeMeMod();
+    PlayerBeamMod();
 
     [[nodiscard]] ll::mod::NativeMod &getSelf() const { return mSelf; }
 
@@ -21,10 +20,10 @@ class ClangeMeMod {
     bool disable();
     bool unload();
 
-  private:
+private:
     ll::mod::NativeMod &mSelf;
     ModConfig mConfig;
     std::optional<pl::config::ConfigFile<ModConfig>> mConfigFile;
 };
 
-} // namespace clange_me
+} // namespace player_beam
