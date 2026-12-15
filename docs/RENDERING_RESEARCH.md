@@ -101,7 +101,7 @@ The signature unit test now checks that every catalog entry parses. This only va
 
 ## Runtime signature diagnostics
 
-`src/mod/GameSignatureDiagnostics.cpp` performs a one-shot, read-only scan of the eight candidate signatures when the mod is enabled. It reports aggregate counts for unique, missing, and ambiguous matches in the Levi/Preloader log. Resolved addresses are not stored or called, and no hooks are installed. This is an intentional checkpoint: the exact 1.26.70 process can now report whether the reference patterns match before any native callback is attempted.
+`src/mod/GameSignatureDiagnostics.cpp` performs a one-shot, read-only scan of the eight candidate signatures when the mod is enabled. It reports aggregate counts for unique, missing, ambiguous, and invalid patterns in the Levi/Preloader log. Resolved addresses are not stored or called, and no hooks are installed. This is an intentional checkpoint: the exact 1.26.70 process can now report whether the reference patterns match before any native callback is attempted.
 
 The diagnostic scan is not proof that the function prototypes, offsets, or render state are correct. A unique byte-pattern match is necessary but not sufficient for safe hooking.
 
