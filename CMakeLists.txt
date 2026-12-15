@@ -122,6 +122,7 @@ add_library(${MOD_LIBRARY_NAME} SHARED
     src/mod/MyMod.cpp
     src/mod/GameSignatureScanner.cpp
     src/mod/GameSignatureDiagnostics.cpp
+    src/mod/WorldRenderer.cpp
 )
 
 set_target_properties(${MOD_LIBRARY_NAME} PROPERTIES
