@@ -107,13 +107,13 @@ The actor wrapper is `include/bedrocktools/sdk/world/Actor.hpp`; it is not an of
 
 `src/mod/GameSignatures.h` now stores the eight reference patterns needed for the first render path: RenderLevel, NormalTick, the three tessellator calls, MeshHelpersRenderMeshImmediately2, ActorIsPlayer, and ActorFetchNearbyActorsSorted. The patterns were copied from `QYCottage/BedrockTools` `main`, `src/sdk/memory/Signatures.cpp`, as inspected on 2026-12-15.
 
-The signature unit test now checks that every catalog entry parses. This only validates pattern syntax; it does not prove a unique match exists in the installed Minecraft binary. The catalog is deliberately not wired into hooks yet. Before installing any hook, the exact target build must produce one unique match for each required signature and the function calling conventions must be independently confirmed.
+The signature unit test checks that every catalog entry parses. This validates pattern syntax only. At runtime, the diagnostics scan the installed Minecraft binary, and the renderer independently resolves every required signature again before installing hooks. The renderer refuses to install if any signature is missing or ambiguous.
 
 ## Runtime signature diagnostics
 
-`src/mod/GameSignatureDiagnostics.cpp` performs a one-shot, read-only scan of the eight candidate signatures when the mod is enabled. It reports aggregate counts for unique, missing, ambiguous, and invalid patterns in the Levi/Preloader log. Resolved addresses are not stored or called, and no hooks are installed. This is an intentional checkpoint: the exact 1.26.70 process can now report whether the reference patterns match before any native callback is attempted.
+`src/mod/GameSignatureDiagnostics.cpp` performs a one-shot, read-only scan of the eight candidate signatures when the mod is enabled. It reports aggregate counts for unique, missing, ambiguous, and invalid patterns in the Levi/Preloader log. Resolved addresses are not stored or called by the diagnostic pass itself. If all eight are unique, `WorldRenderer.cpp` performs a second resolution pass and attempts the two guarded hooks.
 
-The diagnostic scan is not proof that the function prototypes, offsets, or render state are correct. A unique byte-pattern match is necessary but not sufficient for safe hooking.
+The diagnostic scan is not proof that function prototypes, offsets, or render state are correct. A unique byte-pattern match is necessary but not sufficient for safe hooking; the callback and native data layouts still require in-game validation.
 
 ## Current status
 
@@ -141,17 +141,17 @@ The BedrockTools reference wrapper uses the same API. Its world-render detour ha
 
 The overlay path is more than a tessellator call. The reference first obtains the player-renderer object and its selection-box material, then temporarily sets the screen-context shader color to white and restores the previous color afterward. It also uses a fixed-size render-mesh data buffer (`0x58` bytes) for mesh submission. These state-management details are part of the rendering contract and must not be omitted.
 
-The reference nearby-actor wrapper returns a native vector of 16-byte entries and releases the vector's allocated buffer with the game's `operator delete` symbol in its destructor. Any local port must preserve that ownership rule on every exit path. The reference player-tick callback also comes from its event system; it is not safe to assume that a generic tick function's `this` pointer is always a LocalPlayer without verifying the exact hooked function ABI.
+The reference nearby-actor wrapper returns a native vector of 16-byte entries and releases the vector's allocated buffer with the game's `operator delete` symbol in its destructor. Any local port must preserve that ownership rule on every exit path. The reference `GameHooks.cpp` uses the `NormalTick` signature with a `void(*)(void*)` callback and publishes that actor as its `LocalPlayerTickEvent`. Player Beam uses the same candidate ABI to snapshot the local actor after calling the original tick function; this still needs confirmation in the target game build.
 
 ## Updated integration checkpoint
 
 - [x] Confirmed the Preloader 0.2.2 hook and unhook API from its public header.
 - [x] Confirmed the reference after-render callback ABI and original-function call order.
-- [x] Confirmed the overlay's material, shader-color restoration, mesh-buffer, and nearby-actor ownership requirements.
-- [ ] Port the hook with an owned handle and verified enable/disable cleanup.
-- [ ] Capture the local player using a verified 1.26.70 callback/event path.
-- [ ] Port the overlay only after the required signatures and object layouts are validated in the target process.
-- [ ] Draw the configured red 1.2-block boxes with ordinary depth testing.
-- [ ] Validate in-game on Minecraft 1.26.70.
+- [x] Confirmed the overlay material, shader-color restoration, mesh-buffer, and nearby-actor ownership requirements.
+- [x] Added guarded tick/render hooks with rollback if the second hook fails.
+- [x] Added local-player snapshotting, nearby-player filtering, AABB validation, and 12-edge drawing.
+- [x] Added hook cleanup on disable/unload while retaining callback pointers for any callback already in flight.
+- [ ] Confirm the eight signatures and object offsets against the running Minecraft 1.26.70 process.
+- [ ] Validate visuals, depth behavior, and stability in-game.
 
-The latest CI run for commit `156ba0f91756b7f3fbeba91a929664792d9e641d` completed successfully, including both test suites and Android package generation. This confirms compilation and packaging of the current prototype, not in-game rendering.
+The current CI run is checking the renderer implementation and Android package. A successful build will confirm compilation and packaging only, not in-game rendering.
