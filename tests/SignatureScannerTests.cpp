@@ -1,0 +1,34 @@
+#include "mod/SignatureScanner.h"
+
+#include <array>
+#include <cassert>
+#include <cstdint>
+
+int main() {
+    using namespace player_beam;
+
+    const auto signature = compileSignature("AA ? CC 10");
+    assert(signature.valid);
+    assert(signature.bytes.size() == 4);
+
+    std::array<std::uint8_t, 9> memory{0, 0xAA, 0x11, 0xCC, 0x10, 0, 0xAA, 0x22, 0xCC};
+    std::size_t offset = 99;
+    assert(findUniqueSignature(memory, signature, offset) == SignatureMatch::Unique);
+    assert(offset == 1);
+
+    const std::array<std::uint8_t, 4> duplicate{0xAA, 0, 0xCC, 0x10};
+    assert(findUniqueSignature(duplicate, signature, offset) == SignatureMatch::Unique);
+    assert(offset == 0);
+
+    const std::array<std::uint8_t, 8> ambiguous{0xAA, 1, 0xCC, 0x10, 0xAA, 2, 0xCC, 0x10};
+    assert(findUniqueSignature(ambiguous, signature, offset) == SignatureMatch::Ambiguous);
+    assert(offset == 0);
+
+    assert(!compileSignature("AA GG").valid);
+    assert(!compileSignature("AA 100").valid);
+    assert(!compileSignature("").valid);
+
+    const auto tooLong = compileSignature("AA BB CC DD EE");
+    assert(findUniqueSignature(duplicate, tooLong, offset) == SignatureMatch::Missing);
+    return 0;
+}
