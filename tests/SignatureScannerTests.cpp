@@ -1,4 +1,5 @@
 #include "mod/SignatureScanner.h"
+#include "mod/GameSignatures.h"
 
 #include <array>
 #include <cassert>
@@ -30,5 +31,21 @@ int main() {
 
     const auto tooLong = compileSignature("AA BB CC DD EE");
     assert(findUniqueSignature(duplicate, tooLong, offset) == SignatureMatch::Missing);
+    const std::array<std::string_view, 8> gamePatterns{
+        game_signatures::RenderLevel,
+        game_signatures::NormalTick,
+        game_signatures::TessellatorBegin,
+        game_signatures::TessellatorColor,
+        game_signatures::TessellatorVertex,
+        game_signatures::MeshHelpersRenderMeshImmediately2,
+        game_signatures::ActorIsPlayer,
+        game_signatures::ActorFetchNearbyActorsSorted,
+    };
+    for (const auto pattern : gamePatterns) {
+        const auto compiled = compileSignature(pattern);
+        assert(compiled.valid);
+        assert(!compiled.bytes.empty());
+    }
+
     return 0;
 }
