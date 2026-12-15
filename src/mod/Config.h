@@ -1,5 +1,6 @@
 #pragma once
 
+#include <string>
 #include <string_view>
 #include <pl/Config.hpp>
 
@@ -9,6 +10,8 @@ struct ModConfig {
     int version = 1;
     bool enabled = true;
     float boxWidth = 1.2f;
+    std::string boxColor = "#FF2020";
+    float lineThickness = 2.5f;
 };
 
 nlohmann::json makeDefaultConfigJson();
@@ -27,6 +30,10 @@ template <> struct pl::config::Schema<player_beam::ModConfig> {
             return {.title = "Enabled", .description = "Turns Player Beam on or off."};
         if (name == "boxWidth")
             return {.title = "Box Width", .description = "Width and depth of each player box, in blocks."};
+        if (name == "boxColor")
+            return {.title = "Box Color", .description = "Hexadecimal box color. The default is bright red."};
+        if (name == "lineThickness")
+            return {.title = "Line Thickness", .description = "Visual line thickness for the player box."};
         return {};
     }
 };
