@@ -93,13 +93,19 @@ The offset definitions are split across:
 
 The actor wrapper is `include/bedrocktools/sdk/world/Actor.hpp`; it is not an offsets header.
 
+## Signature catalog added
+
+`src/mod/GameSignatures.h` now stores the eight reference patterns needed for the first render path: RenderLevel, NormalTick, the three tessellator calls, MeshHelpersRenderMeshImmediately2, ActorIsPlayer, and ActorFetchNearbyActorsSorted. The patterns were copied from `QYCottage/BedrockTools` `main`, `src/sdk/memory/Signatures.cpp`, as inspected on 2026-12-15.
+
+The signature unit test now checks that every catalog entry parses. This only validates pattern syntax; it does not prove a unique match exists in the installed Minecraft binary. The catalog is deliberately not wired into hooks yet. Before installing any hook, the exact target build must produce one unique match for each required signature and the function calling conventions must be independently confirmed.
+
 ## Current status
 
 - [x] Android build and .levipack packaging pipeline previously succeeded.
 - [x] Red color and 1.2-block width defaults are represented in configuration.
 - [x] Pure box geometry helper implemented.
 - [x] Geometry tests added to CI.
-- [ ] Render hook and 3D line drawing integrated.
+- [x] Candidate render/player signature patterns catalogued and syntax-tested (not runtime-validated).\n- [ ] Render hook and 3D line drawing integrated.
 - [ ] Nearby player filtering integrated.
 - [ ] In-game validation on 1.26.70.
 
