@@ -30,6 +30,14 @@ constexpr std::array<SignatureEntry, 8> kSignatures{{
 SignatureDiagnostics inspectGameSignatures() {
     SignatureDiagnostics result;
     for (const auto& entry : kSignatures) {
+        // Validate each pattern before scanning so malformed signatures are
+        // reported separately from valid patterns that simply do not match.
+        const auto compiled = compileSignature(entry.pattern);
+        if (!compiled.valid) {
+            ++result.invalid;
+            continue;
+        }
+
         std::uintptr_t address = 0;
         switch (findGameSignature(entry.pattern, address)) {
         case SignatureMatch::Unique:
