@@ -55,6 +55,44 @@ Signatures, offsets, and native function signatures are version-sensitive. The f
 
 BedrockTools is MIT-licensed. The required license notice is included at `THIRD_PARTY_NOTICES/BedrockTools-LICENSE.txt`.
 
+
+## 1.26.70 integration details verified against the reference
+
+The reference code was inspected at its current `main` revision. The Preloader Android 0.2.2 SDK exposes `pl::memory::hook` / `unhook`, but it does not provide the BedrockTools signature resolver, world-render subscription, actor query wrapper, or render offsets. Those pieces must be ported or replaced; simply including the reference callback would not compile.
+
+The minimum reference signature set for this feature is:
+
+- `RenderLevel` for the after-world-render callback.
+- `NormalTick` to capture the local player pointer.
+- `TessellatorBegin`, `TessellatorColor`, and `TessellatorVertex` for line vertices.
+- `MeshHelpersRenderMeshImmediately2` to submit the line mesh.
+- `ActorIsPlayer` to filter the nearby-actor results.
+- `ActorFetchNearbyActorsSorted` to enumerate nearby actors.
+
+Relevant 1.26.70 reference offsets used by that implementation include:
+
+| Field | Offset |
+| --- | ---: |
+| Actor state-vector component | `0x230` |
+| Actor rotation component | `0x240` |
+| Actor AABB shape component pointer slot | `0x238` |
+| LevelRenderer player-renderer pointer | `0x440` |
+| Camera position in LevelRendererPlayer | `0x61C` |
+| Selection-box material in LevelRendererPlayer | `0x1090` |
+| Tessellator pointer in ScreenContext | `0xB0` |
+
+These are reference-build values, not yet runtime-validated by Player Beam. The AABB shape component contains the min/max bounds used for the requested real player height. The reference nearby-actor wrapper also owns and releases the native result buffer; that ownership behavior must be preserved if ported.
+
+The reference signature scanner scans executable/readable segments of `libminecraftpe.so` with `dl_iterate_phdr`, and rejects ambiguous duplicate matches. The implementation should preserve that ambiguity check rather than accepting the first match. The render callback also depends on the reference renderer's material and shader-color state handling, so copying only the tessellator calls is insufficient.
+
+## Corrected reference paths
+
+The offset definitions are split across:
+- `include/bedrocktools/sdk/offsets/World.hpp` (actor and AABB fields)
+- `include/bedrocktools/sdk/offsets/Render.hpp` (camera, renderer, screen-context and mesh fields)
+
+The actor wrapper is `include/bedrocktools/sdk/world/Actor.hpp`; it is not an offsets header.
+
 ## Current status
 
 - [x] Android build and .levipack packaging pipeline previously succeeded.
