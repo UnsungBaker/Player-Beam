@@ -1,21 +1,20 @@
 #include "mod/MyMod.h"
 
 #include <filesystem>
-
 #include <pl/Mod.hpp>
 
-namespace clange_me {
+namespace player_beam {
 
-ClangeMeMod &ClangeMeMod::instance() {
-    static ClangeMeMod instance;
+PlayerBeamMod &PlayerBeamMod::instance() {
+    static PlayerBeamMod instance;
     return instance;
 }
 
-ClangeMeMod::ClangeMeMod() : mSelf(*ll::mod::NativeMod::current()) {}
+PlayerBeamMod::PlayerBeamMod() : mSelf(*ll::mod::NativeMod::current()) {}
 
-bool ClangeMeMod::load() {
+bool PlayerBeamMod::load() {
     auto &self = getSelf();
-    self.getLogger().debug("Loading...");
+    self.getLogger().debug("Loading Player Beam...");
 
     std::error_code ec;
     std::filesystem::create_directories(self.getDataDir(), ec);
@@ -34,38 +33,36 @@ bool ClangeMeMod::load() {
 
     mConfigFile.emplace();
     if (!mConfigFile->load()) {
-        self.getLogger().warn("Failed to load typed config");
+        self.getLogger().warn("Failed to load Player Beam config");
         return false;
     }
     mConfig = mConfigFile->value();
 
-    self.getLogger().info("Loaded {} from {}", self.getName(), self.getModDir().string());
+    self.getLogger().info("Loaded Player Beam from {}", self.getSelf().getModDir().string());
     return true;
 }
 
-bool ClangeMeMod::enable() {
+bool PlayerBeamMod::enable() {
     auto &self = getSelf();
-    self.getLogger().debug("Enabling...");
+    self.getLogger().debug("Enabling Player Beam...");
     if (!mConfig.enabled) {
-        self.getLogger().info("clange_me is disabled by config");
+        self.getLogger().info("Player Beam is disabled in config");
         return true;
     }
 
-    self.getLogger().info("Config message: {}", mConfig.message);
+    self.getLogger().info("Player Beam settings loaded (box width: {})", mConfig.boxWidth);
     return true;
 }
 
-bool ClangeMeMod::disable() {
-    getSelf().getLogger().debug("Disabling...");
-    // Undo enable-time state here.
+bool PlayerBeamMod::disable() {
+    getSelf().getLogger().debug("Disabling Player Beam...");
     return true;
 }
 
-bool ClangeMeMod::unload() {
-    getSelf().getLogger().debug("Unloading...");
-    // Release load-time resources here.
+bool PlayerBeamMod::unload() {
+    getSelf().getLogger().debug("Unloading Player Beam...");
     mConfigFile.reset();
     return true;
 }
 
-} // namespace clange_me
+} // namespace player_beam
