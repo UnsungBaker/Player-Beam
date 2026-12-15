@@ -12,16 +12,18 @@ A native LeviLauncher mod for Minecraft Bedrock on Android.
 
 ## Planned first version
 
-- Draw a red 3D outline box around nearby players.
+- Draw a bright red 3D outline box around nearby players.
+- Default color: **#FF2020** (fully opaque, vivid red).
+- Default line-thickness setting: **2.5** for a more visible outline.
 - Set the box width and depth to **1.2 blocks** by default.
 - Use ordinary world depth testing; through-wall rendering is not part of the first version.
 - Keep the implementation small, then add configuration options in later iterations.
 
 ## Current branch status
 
-The `prototype/player-boxes` branch now has the project identity, configuration model, and CI build trigger set up. The world-render hook and player-box drawing code are still being ported and have not been committed yet.
+The `prototype/player-boxes` branch has the project identity, configuration model, and a passing CI build. The config now includes the intended vivid-red color and line-thickness settings.
 
-The rendering approach is based on the open-source BedrockTools Hitbox module. Its signatures and offsets are version-sensitive, so the port must be checked against Minecraft 1.26.70 before it is treated as working.
+The world-render hook and player-box drawing code are still being ported and have not been committed yet. The rendering approach is based on the open-source BedrockTools Hitbox module. Its signatures and offsets are version-sensitive, so the port must be checked against Minecraft 1.26.70 before it is treated as working.
 
 ## Build
 
