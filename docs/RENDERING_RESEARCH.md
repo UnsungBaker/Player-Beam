@@ -116,3 +116,30 @@ The diagnostic scan is not proof that the function prototypes, offsets, or rende
 - [ ] In-game validation on 1.26.70.
 
 The generated package is still a prototype shell, not yet a functioning player-box renderer.
+
+## Render-hook API and callback requirements verified
+
+The Preloader Android 0.2.2 header `include/pl/memory/Hook.hpp` confirms the public API:
+
+- `pl::memory::hook(target, detour, original, priority)` returns zero on success.
+- `pl::memory::unhook(target, detour)` removes the detour.
+- `pl::memory::HookHandle` provides move-only RAII cleanup.
+
+The BedrockTools reference wrapper uses the same API. Its world-render detour has the exact shape `void(void* levelRenderer, void* screenContext, void* view)`: it invokes the original render function and then dispatches registered after-render callbacks. The callback itself receives `(levelRenderer, screenContext)`.
+
+The overlay path is more than a tessellator call. The reference first obtains the player-renderer object and its selection-box material, then temporarily sets the screen-context shader color to white and restores the previous color afterward. It also uses a fixed-size render-mesh data buffer (`0x58` bytes) for mesh submission. These state-management details are part of the rendering contract and must not be omitted.
+
+The reference nearby-actor wrapper returns a native vector of 16-byte entries and releases the vector's allocated buffer with the game's `operator delete` symbol in its destructor. Any local port must preserve that ownership rule on every exit path. The reference player-tick callback also comes from its event system; it is not safe to assume that a generic tick function's `this` pointer is always a LocalPlayer without verifying the exact hooked function ABI.
+
+## Updated integration checkpoint
+
+- [x] Confirmed the Preloader 0.2.2 hook and unhook API from its public header.
+- [x] Confirmed the reference after-render callback ABI and original-function call order.
+- [x] Confirmed the overlay's material, shader-color restoration, mesh-buffer, and nearby-actor ownership requirements.
+- [ ] Port the hook with an owned handle and verified enable/disable cleanup.
+- [ ] Capture the local player using a verified 1.26.70 callback/event path.
+- [ ] Port the overlay only after the required signatures and object layouts are validated in the target process.
+- [ ] Draw the configured red 1.2-block boxes with ordinary depth testing.
+- [ ] Validate in-game on Minecraft 1.26.70.
+
+The latest CI run for commit `156ba0f91756b7f3fbeba91a929664792d9e641d` completed successfully, including both test suites and Android package generation. This confirms compilation and packaging of the current prototype, not in-game rendering.
