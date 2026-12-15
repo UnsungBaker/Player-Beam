@@ -51,7 +51,7 @@ int main() {
     // ARM64 function signatures are instruction-aligned. The runtime scanner
     // must ignore byte-identical patterns at unaligned addresses.
     const auto alignedPattern = compileSignature("AA BB CC DD");
-    const std::array<std::uint8_t, 9> alignedMemory{0, 0xAA, 0xBB, 0xCC, 0xDD, 0, 0xAA, 0xBB, 0xCC};
+    const std::array<std::uint8_t, 9> alignedMemory{0xAA, 0xBB, 0xCC, 0xDD, 0, 0, 0xAA, 0xBB, 0xCC};
     assert(findUniqueSignatureAligned(alignedMemory, alignedPattern, 0, 4, offset) == SignatureMatch::Unique);
     assert(offset == 0);
     const std::array<std::uint8_t, 8> unalignedOnly{0, 0xAA, 0xBB, 0xCC, 0xDD, 0, 0, 0};
