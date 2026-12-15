@@ -23,6 +23,11 @@ jobs:
           c++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/PlayerBoxGeometryTests.cpp -o player-box-geometry-tests
           ./player-box-geometry-tests
 
+      - name: Run signature scanner tests
+        run: |
+          c++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/SignatureScannerTests.cpp -o signature-scanner-tests
+          ./signature-scanner-tests
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
