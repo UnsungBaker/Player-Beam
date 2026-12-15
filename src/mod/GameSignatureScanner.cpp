@@ -27,20 +27,20 @@ int scanModule(dl_phdr_info* info, std::size_t, void* opaque) {
     for (ElfW(Half) i = 0; i < info->dlpi_phnum; ++i) {
         const auto& header = info->dlpi_phdr[i];
         if (header.p_type != PT_LOAD || (header.p_flags & (PF_R | PF_X)) != (PF_R | PF_X) ||
-            header.p_memsz == 0 || header.p_memsz > std::numeric_limits<std::size_t>::max()) {
+            header.p_filesz == 0 || header.p_filesz > std::numeric_limits<std::size_t>::max()) {
             continue;
         }
 
         const auto base = static_cast<std::uintptr_t>(info->dlpi_addr);
         if (header.p_vaddr > std::numeric_limits<std::uintptr_t>::max() - base) continue;
         const auto start = base + static_cast<std::uintptr_t>(header.p_vaddr);
-        const auto size = static_cast<std::size_t>(header.p_memsz);
+        const auto size = static_cast<std::size_t>(header.p_filesz);
         if (size > std::numeric_limits<std::uintptr_t>::max() - start) continue;
 
         const auto bytes = std::span<const std::uint8_t>{
             reinterpret_cast<const std::uint8_t*>(start), size};
         std::size_t offset = 0;
-        const auto match = findUniqueSignature(bytes, *request.signature, offset);
+        const auto match = findUniqueSignatureAligned(bytes, *request.signature, start, 4, offset);
         if (match == SignatureMatch::Ambiguous) {
             request.result = SignatureMatch::Ambiguous;
             request.address = 0;
