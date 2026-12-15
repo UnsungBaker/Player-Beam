@@ -122,7 +122,7 @@ The diagnostic scan is not proof that function prototypes, offsets, or render st
 - [x] Pure box geometry helper implemented.
 - [x] Geometry tests added to CI.
 - [x] Candidate render/player signature patterns catalogued and syntax-tested (runtime match counts are now logged).
-- [x] Read-only runtime signature diagnostics added; no hooks are installed.
+- [x] Read-only runtime signature diagnostics added; guarded hooks are installed only when every required signature resolves uniquely.
 - [x] Guarded render and local-player tick hooks integrated.
 - [x] Nearby player filtering and 3D line drawing integrated in code.
 - [ ] In-game validation on 1.26.70.
