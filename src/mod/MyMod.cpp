@@ -1,5 +1,6 @@
 #include "mod/MyMod.h"
 #include "mod/GameSignatureDiagnostics.h"
+#include "mod/WorldRenderer.h"
 
 #include <filesystem>
 #include <pl/Mod.hpp>
@@ -63,17 +64,27 @@ bool PlayerBeamMod::enable() {
     if (diagnostics.unique != 8) {
         self.getLogger().warn(
             "Renderer remains disabled: all 8 signatures must resolve uniquely before hooks can be installed");
+        return true;
+    }
+
+    if (startWorldRenderer(mConfig)) {
+        self.getLogger().info("Player box world-render hooks installed");
+    } else {
+        self.getLogger().warn(
+            "Player box renderer was not installed; no partial hooks were kept");
     }
     return true;
 }
 
 bool PlayerBeamMod::disable() {
     getSelf().getLogger().debug("Disabling Player Beam...");
+    stopWorldRenderer();
     return true;
 }
 
 bool PlayerBeamMod::unload() {
     getSelf().getLogger().debug("Unloading Player Beam...");
+    stopWorldRenderer();
     mConfigFile.reset();
     return true;
 }
