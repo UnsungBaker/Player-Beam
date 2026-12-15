@@ -21,13 +21,13 @@ A native LeviLauncher mod for Minecraft Bedrock on Android.
 
 ## Current branch status
 
-The `prototype/player-boxes` branch has the project identity, configuration model, and a passing CI build. The config now includes the intended vivid-red color and line-thickness settings.
+The `prototype/player-boxes` branch has the project identity, configuration model, and Android packaging pipeline. A standalone geometry helper now calculates the 12 edges of a player box, centers its 1.2-block footprint on supplied actor bounds, and preserves the actor's actual vertical bounds. CI runs focused geometry checks before packaging.
 
-The world-render hook and player-box drawing code are still being ported and have not been committed yet. The rendering approach is based on the open-source BedrockTools Hitbox module. Its signatures and offsets are version-sensitive, so the port must be checked against Minecraft 1.26.70 before it is treated as working.
+The world-render hook and live player enumeration are **not integrated yet**. The helper is a tested geometry component, not a working in-game renderer. The rendering approach is based on the open-source BedrockTools Hitbox module; its signatures and offsets are version-sensitive and still need a careful 1.26.70 port.
 
 ## Build
 
-GitHub Actions builds the `.levipack` package when this branch is updated. The workflow installs only the current Android SDK command-line packages (the removed legacy `tools` package is not requested) and also supports manual dispatch and pull requests.
+GitHub Actions builds the `.levipack` package when this branch is updated. The workflow runs geometry checks, installs the current Android SDK command-line packages (without the removed legacy `tools` package), and supports manual dispatch and pull requests.
 
 To build locally, use:
 
