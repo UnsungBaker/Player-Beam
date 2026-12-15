@@ -332,13 +332,6 @@ bool startWorldRenderer(const ModConfig& config) {
     if (pl::memory::hook(reinterpret_cast<void*>(addresses[1]),
                          reinterpret_cast<void*>(tickDetour),
                          reinterpret_cast<void**>(&g_tickOriginal)) != 0) {
-        g_tessBegin = nullptr;
-        g_tessColor = nullptr;
-        g_tessVertex = nullptr;
-        g_renderMesh = nullptr;
-        g_actorIsPlayer = nullptr;
-        g_fetchNearby = nullptr;
-        g_releaseBuffer = nullptr;
         return false;
     }
 
@@ -347,14 +340,6 @@ bool startWorldRenderer(const ModConfig& config) {
                          reinterpret_cast<void**>(&g_renderOriginal)) != 0) {
         pl::memory::unhook(reinterpret_cast<void*>(addresses[1]),
                            reinterpret_cast<void*>(tickDetour));
-        g_tickOriginal = nullptr;
-        g_tessBegin = nullptr;
-        g_tessColor = nullptr;
-        g_tessVertex = nullptr;
-        g_renderMesh = nullptr;
-        g_actorIsPlayer = nullptr;
-        g_fetchNearby = nullptr;
-        g_releaseBuffer = nullptr;
         return false;
     }
 
@@ -376,21 +361,10 @@ void stopWorldRenderer() {
                            reinterpret_cast<void*>(tickDetour));
     }
 
-    g_renderOriginal = nullptr;
-    g_tickOriginal = nullptr;
-    g_tessBegin = nullptr;
-    g_tessColor = nullptr;
-    g_tessVertex = nullptr;
-    g_renderMesh = nullptr;
-    g_actorIsPlayer = nullptr;
-    g_fetchNearby = nullptr;
-    g_releaseBuffer = nullptr;
+    // Keep callback function pointers alive after unhooking: a render/tick
+    // callback may already be in flight on another game thread.
     g_renderTarget = 0;
     g_tickTarget = 0;
-    {
-        const std::lock_guard lock(g_snapshotMutex);
-        g_player = {};
-    }
 }
 
 } // namespace player_beam
