@@ -25,7 +25,7 @@ The rendering approach is based on the open-source BedrockTools Hitbox module. I
 
 ## Build
 
-GitHub Actions builds the `.levipack` package when this branch is updated. The workflow also supports manual dispatch and pull requests.
+GitHub Actions builds the `.levipack` package when this branch is updated. The workflow installs only the current Android SDK command-line packages (the removed legacy `tools` package is not requested) and also supports manual dispatch and pull requests.
 
 To build locally, use:
 
