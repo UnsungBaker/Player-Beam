@@ -78,4 +78,33 @@ inline SignatureMatch findUniqueSignature(std::span<const std::uint8_t> memory,
     return found ? SignatureMatch::Unique : SignatureMatch::Missing;
 }
 
+inline SignatureMatch findUniqueSignatureAligned(std::span<const std::uint8_t> memory,
+                                                 const CompiledSignature& signature,
+                                                 std::uintptr_t baseAddress,
+                                                 std::size_t alignment,
+                                                 std::size_t& matchOffset) {
+    matchOffset = 0;
+    if (!alignment || !signature.valid || signature.bytes.size() > memory.size())
+        return SignatureMatch::Missing;
+    const auto remainder = static_cast<std::size_t>(baseAddress % alignment);
+    const auto first = remainder == 0 ? 0 : alignment - remainder;
+    if (first > memory.size() || signature.bytes.size() > memory.size() - first)
+        return SignatureMatch::Missing;
+    bool found = false;
+    const auto last = memory.size() - signature.bytes.size();
+    for (std::size_t offset = first; offset <= last;) {
+        if (signatureMatches(memory, offset, signature)) {
+            if (found) {
+                matchOffset = 0;
+                return SignatureMatch::Ambiguous;
+            }
+            found = true;
+            matchOffset = offset;
+        }
+        if (alignment > last - offset) break;
+        offset += alignment;
+    }
+    return found ? SignatureMatch::Unique : SignatureMatch::Missing;
+}
+
 } // namespace player_beam
