@@ -4,7 +4,7 @@ Target: Minecraft Bedrock 1.26.70 on Android / LeviLauncher.
 
 ## Findings
 
-The current project template builds and packages successfully, but its public Preloader-facing code does not expose a ready-made 3D world-render callback. The existing configuration values (`boxWidth`, `boxColor`, and `lineThickness`) are therefore settings only; they do not draw anything yet.
+The Preloader Android 0.2.2 SDK does not expose a ready-made 3D world-render callback, but it does expose the low-level hook/unhook API. Player Beam now contains a guarded first renderer implementation that uses that API and the reference BedrockTools render path. The code is build-tested separately from in-game behavior; actual Minecraft 1.26.70 runtime validation is still required.
 
 The public BedrockTools project provides a working reference implementation for world overlays:
 
@@ -39,15 +39,25 @@ Relevant reference files:
 
 `tests/PlayerBoxGeometryTests.cpp` checks the footprint, vertical bounds, and invalid-input handling. GitHub Actions runs this test before the Android packaging job. This validates the geometry math only; it does not validate Minecraft memory access or drawing.
 
-## Remaining implementation plan
+## Renderer implementation added
 
-1. Port only the small set of signature resolution and render-hook pieces required by Player Beam, rather than importing the entire reference mod.
-2. Track the local player and query nearby actors.
-3. Keep only other player actors and reject invalid or non-finite bounds.
-4. Pass each player's actual AABB to the geometry helper.
-5. Draw the 12 box edges in vivid red (`#FF2020`) during the normal world render pass.
-6. Keep ordinary depth testing; do not add through-wall rendering in this first version.
-7. Verify against Minecraft 1.26.70 in-game before describing the renderer as working.
+`src/mod/WorldRenderer.cpp` now implements the first guarded integration:
+
+1. Resolves all eight required signatures and refuses to install if any are missing or ambiguous.
+2. Installs the local-player tick hook and the `RenderLevel` hook; the render detour always calls the original renderer before drawing.
+3. Captures the local player, queries nearby actors, filters to other players, and rejects invalid/non-finite AABBs.
+4. Uses `PlayerBoxGeometry.h` to build 12 edges with the configured 1.2-block horizontal footprint and the actor's real vertical bounds.
+5. Draws the edges in the configured hex color using the reference selection-box material and restores the shader-color holder with an RAII guard.
+6. Releases the native nearby-actor result buffer and removes both hooks when the mod is disabled or unloaded.
+7. Does not install hooks partially: if the second hook fails, the first is removed.
+
+The renderer does not enable a through-wall/x-ray path. It uses the game's selection-box material in the ordinary world render pass. The `lineThickness` setting is not yet applied because the reference tessellator path used here does not expose a verified line-width control.
+
+## Remaining validation
+
+1. Confirm the eight signatures resolve uniquely in the actual 1.26.70 process.
+2. Install the `.levipack` in LeviLauncher and verify the callback, nearby-player query, material state, and AABB access in a real world/server.
+3. Confirm ordinary depth behavior and check for crashes or rendering artifacts before calling the feature complete.
 
 ## Compatibility and safety notes
 
@@ -113,11 +123,11 @@ The diagnostic scan is not proof that the function prototypes, offsets, or rende
 - [x] Geometry tests added to CI.
 - [x] Candidate render/player signature patterns catalogued and syntax-tested (runtime match counts are now logged).
 - [x] Read-only runtime signature diagnostics added; no hooks are installed.
-- [ ] Render hook and 3D line drawing integrated.
-- [ ] Nearby player filtering integrated.
+- [x] Guarded render and local-player tick hooks integrated.
+- [x] Nearby player filtering and 3D line drawing integrated in code.
 - [ ] In-game validation on 1.26.70.
 
-The generated package is still a prototype shell, not yet a functioning player-box renderer.
+The generated package is now a renderer prototype. Its native hooks and drawing path compile only after CI confirmation; successful compilation does not prove that runtime signatures, object offsets, or visuals behave correctly in the game.
 
 ## Render-hook API and callback requirements verified
 
