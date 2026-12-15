@@ -83,6 +83,8 @@ RenderMeshFn g_renderMesh{};
 ActorIsPlayerFn g_actorIsPlayer{};
 FetchNearbyFn g_fetchNearby{};
 ReleaseBufferFn g_releaseBuffer{};
+std::uintptr_t g_renderTarget{};
+std::uintptr_t g_tickTarget{};
 
 bool readPointer(std::uintptr_t address, std::uintptr_t& value) {
     if (address < 0x1000) return false;
@@ -356,6 +358,8 @@ bool startWorldRenderer(const ModConfig& config) {
         return false;
     }
 
+    g_renderTarget = addresses[0];
+    g_tickTarget = addresses[1];
     g_enabled.store(true, std::memory_order_release);
     return true;
 }
@@ -363,27 +367,12 @@ bool startWorldRenderer(const ModConfig& config) {
 void stopWorldRenderer() {
     if (!g_enabled.exchange(false, std::memory_order_acq_rel)) return;
 
-    std::array<std::uintptr_t, 8> addresses{};
-    const std::array<std::string_view, 8> patterns{
-        game_signatures::RenderLevel,
-        game_signatures::NormalTick,
-        game_signatures::TessellatorBegin,
-        game_signatures::TessellatorColor,
-        game_signatures::TessellatorVertex,
-        game_signatures::MeshHelpersRenderMeshImmediately2,
-        game_signatures::ActorIsPlayer,
-        game_signatures::ActorFetchNearbyActorsSorted,
-    };
-    for (std::size_t i = 0; i < patterns.size(); ++i) {
-        resolve(patterns[i], addresses[i]);
-    }
-
-    if (addresses[0]) {
-        pl::memory::unhook(reinterpret_cast<void*>(addresses[0]),
+    if (g_renderTarget) {
+        pl::memory::unhook(reinterpret_cast<void*>(g_renderTarget),
                            reinterpret_cast<void*>(renderDetour));
     }
-    if (addresses[1]) {
-        pl::memory::unhook(reinterpret_cast<void*>(addresses[1]),
+    if (g_tickTarget) {
+        pl::memory::unhook(reinterpret_cast<void*>(g_tickTarget),
                            reinterpret_cast<void*>(tickDetour));
     }
 
@@ -396,6 +385,8 @@ void stopWorldRenderer() {
     g_actorIsPlayer = nullptr;
     g_fetchNearby = nullptr;
     g_releaseBuffer = nullptr;
+    g_renderTarget = 0;
+    g_tickTarget = 0;
     {
         const std::lock_guard lock(g_snapshotMutex);
         g_player = {};
