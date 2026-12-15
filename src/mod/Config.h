@@ -1,34 +1,32 @@
 #pragma once
 
-#include <string>
 #include <string_view>
-
 #include <pl/Config.hpp>
 
-namespace clange_me {
+namespace player_beam {
 
 struct ModConfig {
     int version = 1;
     bool enabled = true;
-    std::string message = "Hello from clange_me";
+    float boxWidth = 1.2f;
 };
 
 nlohmann::json makeDefaultConfigJson();
 nlohmann::json makeConfigSchemaJson();
 
-} // namespace clange_me
+} // namespace player_beam
 
-template <> struct pl::config::Schema<clange_me::ModConfig> {
-    static constexpr std::string_view title = "Clange Me Config";
-    static constexpr std::string_view description = {};
+template <> struct pl::config::Schema<player_beam::ModConfig> {
+    static constexpr std::string_view title = "Player Beam Config";
+    static constexpr std::string_view description = "Settings for the player boxes.";
 
     static constexpr FieldSchema field(std::string_view name) {
         if (name == "version")
             return {.title = "Version", .readOnly = true};
         if (name == "enabled")
-            return {.title = "Enabled", .description = "Turns clange_me behavior on or off."};
-        if (name == "message")
-            return {.title = "Message", .description = "Message written when the mod is enabled."};
+            return {.title = "Enabled", .description = "Turns Player Beam on or off."};
+        if (name == "boxWidth")
+            return {.title = "Box Width", .description = "Width and depth of each player box, in blocks."};
         return {};
     }
 };
