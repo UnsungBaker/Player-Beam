@@ -38,7 +38,7 @@ bool PlayerBeamMod::load() {
     }
     mConfig = mConfigFile->value();
 
-    self.getLogger().info("Loaded Player Beam from {}", self.getSelf().getModDir().string());
+    self.getLogger().info("Loaded Player Beam from {}", self.getModDir().string());
     return true;
 }
 
