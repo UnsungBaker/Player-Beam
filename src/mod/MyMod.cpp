@@ -38,7 +38,7 @@ bool PlayerBeamMod::load() {
     }
     mConfig = mConfigFile->value();
 
-    self.getLogger().info("Loaded Player Beam from {}", self.getModDir().string());
+    self.getLogger().info("Loaded Player Beam from {}", self.getSelf().getModDir().string());
     return true;
 }
 
@@ -50,7 +50,9 @@ bool PlayerBeamMod::enable() {
         return true;
     }
 
-    self.getLogger().info("Player Beam settings loaded (box width: {})", mConfig.boxWidth);
+    self.getLogger().info(
+        "Player Beam settings loaded (box width: {}, color: {}, line thickness: {})",
+        mConfig.boxWidth, mConfig.boxColor, mConfig.lineThickness);
     return true;
 }
 
