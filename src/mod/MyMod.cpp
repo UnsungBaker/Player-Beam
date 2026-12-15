@@ -1,4 +1,5 @@
 #include "mod/MyMod.h"
+#include "mod/GameSignatureDiagnostics.h"
 
 #include <filesystem>
 #include <pl/Mod.hpp>
@@ -53,6 +54,16 @@ bool PlayerBeamMod::enable() {
     self.getLogger().info(
         "Player Beam settings loaded (box width: {}, color: {}, line thickness: {})",
         mConfig.boxWidth, mConfig.boxColor, mConfig.lineThickness);
+
+    self.getLogger().info("Checking Bedrock 1.26.70 render signatures (read-only)...");
+    const auto diagnostics = inspectGameSignatures();
+    self.getLogger().info(
+        "Signature scan: {} unique, {} missing, {} ambiguous, {} invalid",
+        diagnostics.unique, diagnostics.missing, diagnostics.ambiguous, diagnostics.invalid);
+    if (diagnostics.unique != 8) {
+        self.getLogger().warn(
+            "Renderer remains disabled: all 8 signatures must resolve uniquely before hooks can be installed");
+    }
     return true;
 }
 
