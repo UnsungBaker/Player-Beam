@@ -111,7 +111,9 @@ The diagnostic scan is not proof that the function prototypes, offsets, or rende
 - [x] Red color and 1.2-block width defaults are represented in configuration.
 - [x] Pure box geometry helper implemented.
 - [x] Geometry tests added to CI.
-- [x] Candidate render/player signature patterns catalogued and syntax-tested (runtime match counts are now logged).\n- [x] Read-only runtime signature diagnostics added; no hooks are installed.\n- [ ] Render hook and 3D line drawing integrated.
+- [x] Candidate render/player signature patterns catalogued and syntax-tested (runtime match counts are now logged).
+- [x] Read-only runtime signature diagnostics added; no hooks are installed.
+- [ ] Render hook and 3D line drawing integrated.
 - [ ] Nearby player filtering integrated.
 - [ ] In-game validation on 1.26.70.
 
