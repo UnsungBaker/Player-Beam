@@ -68,3 +68,21 @@ The user supplied a second release asset extracted from the ARM64 split APK:
 - Inspection workflow: [run 49889267872](https://github.com/UnsungBaker/Player-Beam/actions/runs/49889267872) — successful; artifact `minecraft-elf-report` (ID `17042320702`).
 
 This exactly matches the Build ID previously reported by Levi on the user's phone. The device binary identity is now confirmed. This does not validate renderer offsets, function signatures, object layouts, or hook safety. Keep `kExpectedGameBuildId` and the existing 1.26.70 profile unchanged until those items are independently checked for this exact 1.26.71.1 binary. Do not enable the renderer for this profile yet.
+## Static signature presence scan — device binary (2026-12-16)
+
+Workflow: [run 49891917350](https://github.com/UnsungBaker/Player-Beam/actions/runs/49891917350), successful.
+
+The static scanner checked the eight existing byte patterns against executable PT_LOAD segments in the device's ARM64 library (Build ID `fe42af0577971740c92ff18cd32978ef4287d824`). Each pattern produced exactly one byte-level match:
+
+| Pattern | Result |
+|---|---|
+| `RenderLevel` | 1 candidate |
+| `NormalTick` | 1 candidate |
+| `TessellatorBegin` | 1 candidate |
+| `TessellatorColor` | 1 candidate |
+| `TessellatorVertex` | 1 candidate |
+| `MeshHelpersRenderMeshImmediately2` | 1 candidate |
+| `ActorIsPlayer` | 1 candidate |
+| `ActorFetchNearbyActorsSorted` | 1 candidate |
+
+Interpretation: all eight patterns are present exactly once in executable segments. This is only a byte-pattern presence result; it does not prove that any match is the intended function, that its calling convention or arguments are unchanged, or that object layouts and renderer offsets remain valid. No runtime hooks were installed and no compatibility profile was enabled. Further semantic/ABI validation is required before use.
