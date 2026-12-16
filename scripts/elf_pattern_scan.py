@@ -67,7 +67,7 @@ def executable_segments(data: bytes) -> list[tuple[int, int, bytes]]:
     return segments
 
 
-def count_matches(blob: bytes, pattern: list[int | None]) -> int:
+def find_matches(blob: bytes, pattern: list[int | None]) -> list[int]:
     expression = re.compile(
         b"(?=" + b"".join(
             b"." if value is None else re.escape(bytes((value,)))
@@ -75,7 +75,7 @@ def count_matches(blob: bytes, pattern: list[int | None]) -> int:
         ) + b")",
         re.DOTALL,
     )
-    return sum(1 for _ in expression.finditer(blob))
+    return [match.start() for match in expression.finditer(blob)]
 
 
 def main() -> int:
@@ -92,10 +92,22 @@ def main() -> int:
     print(f"ELF executable segments: {len(segments)}")
     print("Counts are across executable PT_LOAD segments; no runtime hooks are installed.")
     for name, pattern in patterns:
-        count = sum(count_matches(blob, pattern) for _, _, blob in segments)
-        status = "UNIQUE CANDIDATE" if count == 1 else "MISSING" if count == 0 else "AMBIGUOUS"
-        print(f"{name}: {status} (matches={count}, bytes={len(pattern)})")
-    print("WARNING: a unique byte match is not proof of the function identity or ABI.")
+        candidates = [
+            virtual_address + offset
+            for _, virtual_address, blob in segments
+            for offset in find_matches(blob, pattern)
+        ]
+        aligned = [address for address in candidates if address % 4 == 0]
+        status = "UNIQUE CANDIDATE" if len(candidates) == 1 else "MISSING" if not candidates else "AMBIGUOUS"
+        aligned_status = "unique" if len(aligned) == 1 else "none" if not aligned else "ambiguous"
+        addresses = ", ".join(f"0x{address:x}" for address in candidates) or "none"
+        print(
+            f"{name}: {status} (matches={len(candidates)}, "
+            f"4-byte-aligned={len(aligned)} [{aligned_status}], "
+            f"vaddr={addresses}, bytes={len(pattern)})"
+        )
+    print("WARNING: unique/aligned byte matches are not proof of function identity, ABI,")
+    print("object layout, offsets, or hook safety.")
     return 0
 
 
