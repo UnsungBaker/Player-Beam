@@ -1,7 +1,9 @@
 #include "mod/MyMod.h"
 #include "mod/WorldRenderer.h"
+#include "mod/GameSignatureScanner.h"
 
 #include <filesystem>
+#include <string>
 #include <pl/Mod.hpp>
 
 namespace player_beam {
@@ -61,7 +63,18 @@ bool PlayerBeamMod::enable() {
     const ModConfig config = mConfig;
     mRendererThread = std::thread([this, config] {
         auto &logger = getSelf().getLogger();
-        logger.info("Resolving Bedrock 1.26.70 render signatures in background...");
+        std::string buildId;
+        if (!getLoadedGameBuildId(buildId)) {
+            logger.error("Player Beam could not read the loaded libminecraftpe.so Build ID; hooks were not installed");
+            return;
+        }
+        logger.info("Loaded libminecraftpe.so Build ID: {}", buildId);
+        if (buildId != kExpectedGameBuildId) {
+            logger.error("Unsupported Bedrock binary. Expected Build ID {}, got {}; renderer hooks were not installed",
+                         kExpectedGameBuildId, buildId);
+            return;
+        }
+        logger.info("Verified Bedrock 1.26.70.3 binary; resolving render signatures in background...");
         if (startWorldRenderer(config, mRendererCancel)) {
             logger.info("Player Beam renderer hooks are active");
         } else if (mRendererCancel.load(std::memory_order_acquire)) {
