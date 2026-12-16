@@ -34,3 +34,26 @@ That differs from the release asset and the currently accepted ID. Therefore, th
 - [Build #73](https://github.com/UnsungBaker/Player-Beam/actions/runs/49847430909) — successful.
 
 The workflow currently validates the repository release asset. It does not inspect the game binary installed on a phone.
+
+## Independent version cross-check
+
+A public Levi-related Android ARM64 source also associates the device Build ID
+`fe42af0577971740c92ff18cd32978ef4287d824` with Minecraft 1.26.71.1:
+
+- [TerserahGw/levimusic-android — NativeCandidate26711.hpp](https://github.com/TerserahGw/levimusic-android/blob/e1d6ea5cf2f01ce2d30ff804e066d99a1a873660/src/NativeCandidate26711.hpp)
+
+This is useful corroboration of the version label, not proof that its function bindings
+or object layouts are compatible with Player Beam. The upstream file explicitly notes
+that shared object layouts must be verified separately before renderer installation.
+No offsets or bindings from that profile have been imported into Player Beam.
+
+A second public project labels the same Build ID as 1.26.71.1, but it is likewise
+treated only as a version cross-check:
+
+- [LeviTunes — WorldTables.inc](https://github.com/dip-playzzz/LeviTunes/blob/cdac03f59abc51560af7b4d88ff423682e17057f/src/WorldTables.inc)
+
+## Current decision
+
+Keep the 1.26.70 profile unchanged. The 1.26.71.1 Build ID is identified, but
+renderer compatibility remains unverified. Do not enable hooks for that binary
+based only on a matching Build ID or third-party signature table.
