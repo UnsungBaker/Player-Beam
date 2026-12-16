@@ -57,3 +57,14 @@ treated only as a version cross-check:
 Keep the 1.26.70 profile unchanged. The 1.26.71.1 Build ID is identified, but
 renderer compatibility remains unverified. Do not enable hooks for that binary
 based only on a matching Build ID or third-party signature table.
+## Device binary confirmed (2026-12-16)
+
+The user supplied a second release asset extracted from the ARM64 split APK:
+
+- Release asset: [binary-test2/libminecraftpe.so](https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test2/libminecraftpe.so)
+- SHA-256: `7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329`
+- ELF: 64-bit little-endian shared object, AArch64, Android API 26, NDK r28c, stripped
+- GNU Build ID: `fe42af0577971740c92ff18cd32978ef4287d824`
+- Inspection workflow: [run 49889267872](https://github.com/UnsungBaker/Player-Beam/actions/runs/49889267872) — successful; artifact `minecraft-elf-report` (ID `17042320702`).
+
+This exactly matches the Build ID previously reported by Levi on the user's phone. The device binary identity is now confirmed. This does not validate renderer offsets, function signatures, object layouts, or hook safety. Keep `kExpectedGameBuildId` and the existing 1.26.70 profile unchanged until those items are independently checked for this exact 1.26.71.1 binary. Do not enable the renderer for this profile yet.
