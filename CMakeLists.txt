@@ -14,6 +14,7 @@ set(MOD_VERSION "v1.0.0" CACHE STRING "LeviLauncher mod version")
 set(MOD_LIBRARY_NAME "player_beam" CACHE STRING "Native library name without lib prefix or .so suffix")
 set(MOD_MINECRAFT_VERSIONS "[\"1.26.70\"]" CACHE STRING "Raw JSON array for manifest minecraft_versions")
 set(MOD_ICON "icon.png" CACHE STRING "Optional package-relative icon path, such as icon.png")
+# Include the package icon referenced by manifest.json.
 
 include(FetchContent)
 
