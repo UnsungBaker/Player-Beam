@@ -294,7 +294,7 @@ bool resolve(std::string_view pattern, std::uintptr_t& address) {
 
 } // namespace
 
-bool startWorldRenderer(const ModConfig& config) {
+bool startWorldRenderer(const ModConfig& config, const std::atomic<bool>& cancel) {
     if (g_enabled.load(std::memory_order_acquire)) return true;
 
     std::array<std::uintptr_t, 8> addresses{};
@@ -310,15 +310,18 @@ bool startWorldRenderer(const ModConfig& config) {
     };
 
     for (std::size_t i = 0; i < patterns.size(); ++i) {
+        if (cancel.load(std::memory_order_acquire)) return false;
         if (!resolve(patterns[i], addresses[i])) return false;
     }
+
+    if (cancel.load(std::memory_order_acquire)) return false;
 
     void* gameLibrary = dlopen("libminecraftpe.so", RTLD_NOW | RTLD_NOLOAD);
     if (!gameLibrary) return false;
     auto releaseBuffer =
         reinterpret_cast<ReleaseBufferFn>(dlsym(gameLibrary, "_ZdlPv"));
     dlclose(gameLibrary);
-    if (!releaseBuffer) return false;
+    if (!releaseBuffer || cancel.load(std::memory_order_acquire)) return false;
 
     g_tessBegin = reinterpret_cast<TessellatorBeginFn>(addresses[2]);
     g_tessColor = reinterpret_cast<TessellatorColorFn>(addresses[3]);
@@ -328,6 +331,8 @@ bool startWorldRenderer(const ModConfig& config) {
     g_fetchNearby = reinterpret_cast<FetchNearbyFn>(addresses[7]);
     g_releaseBuffer = releaseBuffer;
     g_config = config;
+
+    if (cancel.load(std::memory_order_acquire)) return false;
 
     if (pl::memory::hook(reinterpret_cast<void*>(addresses[1]),
                          reinterpret_cast<void*>(tickDetour),
