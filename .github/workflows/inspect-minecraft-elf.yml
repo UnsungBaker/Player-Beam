@@ -20,7 +20,7 @@ jobs:
         run: |
           set -euo pipefail
           curl --location --fail --retry 3 \
-            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test/libminecraftpe.so" \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test2/libminecraftpe.so" \
             --output "$RUNNER_TEMP/libminecraftpe.so"
           ls -lh "$RUNNER_TEMP/libminecraftpe.so"
 
