@@ -11,6 +11,7 @@ A native LeviLauncher mod for Minecraft Bedrock on Android.
 - Loader SDK: Preloader Android 0.2.2
 - Box footprint: **1.2 × 1.2 blocks**
 - Default color: **#FF2020**
+- Default state: **disabled**; enabling is an explicit configuration choice.
 - Through-wall rendering: not implemented; the intended first version uses ordinary world depth testing.
 
 ## Current implementation status
@@ -29,6 +30,7 @@ The repository release asset was inspected by CI on 2026-12-16. Its SHA-256 and 
 
 ## Safety and performance
 
+- Player Beam is disabled by default.
 - Unknown game builds are rejected before pattern scanning.
 - Signature resolution is only attempted after the exact Build ID check succeeds.
 - No through-wall rendering is included.
