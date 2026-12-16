@@ -261,7 +261,10 @@ void drawPlayerBoxes(void* levelRenderer, void* screenContext) {
 
 void tickDetour(void* actor) {
     if (g_tickOriginal) g_tickOriginal(actor);
-    if (!g_enabled.load(std::memory_order_acquire) || !actor) return;
+    if (!g_enabled.load(std::memory_order_acquire) || !actor ||
+        !g_actorIsPlayer || !g_actorIsPlayer(actor)) {
+        return;
+    }
 
     std::uintptr_t stateVector{};
     if (!readPointer(reinterpret_cast<std::uintptr_t>(actor) +
