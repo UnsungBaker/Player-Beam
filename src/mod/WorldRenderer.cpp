@@ -14,6 +14,7 @@
 #include <cstring>
 #include <dlfcn.h>
 #include <mutex>
+#include <string>
 #include <string_view>
 
 namespace player_beam {
@@ -299,6 +300,9 @@ bool resolve(std::string_view pattern, std::uintptr_t& address) {
 
 bool startWorldRenderer(const ModConfig& config, const std::atomic<bool>& cancel) {
     if (g_enabled.load(std::memory_order_acquire)) return true;
+
+    std::string buildId;
+    if (!getLoadedGameBuildId(buildId) || buildId != kExpectedGameBuildId) return false;
 
     std::array<std::uintptr_t, 8> addresses{};
     const std::array<std::string_view, 8> patterns{
