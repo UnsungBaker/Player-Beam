@@ -1,7 +1,6 @@
 #include "mod/MyMod.h"
 #include "mod/WorldRenderer.h"
 #include "mod/GameSignatureScanner.h"
-#include "mod/GameSignatureDiagnostics.h"
 
 #include <filesystem>
 #include <string>
@@ -73,14 +72,10 @@ bool PlayerBeamMod::enable() {
         if (buildId != kExpectedGameBuildId) {
             logger.error("Unsupported Bedrock binary. Expected Build ID {}, got {}; renderer hooks were not installed",
                          kExpectedGameBuildId, buildId);
-            logger.warn("Running read-only signature diagnostics for this unrecognized binary; no hooks will be installed");
-            const auto diagnostics = inspectGameSignatures();
-            logger.info("Player Beam signature diagnostics: {} unique, {} missing, {} ambiguous, {} invalid",
-                        diagnostics.unique, diagnostics.missing,
-                        diagnostics.ambiguous, diagnostics.invalid);
+            logger.warn("Skipping signature scans for this unrecognized binary to keep startup responsive; no hooks will be installed");
             return;
         }
-        logger.info("Verified Bedrock 1.26.70.3 binary; resolving render signatures in background...");
+        logger.info("Verified expected Bedrock binary; resolving render signatures in background...");
         if (startWorldRenderer(config, mRendererCancel)) {
             logger.info("Player Beam renderer hooks are active");
         } else if (mRendererCancel.load(std::memory_order_acquire)) {
