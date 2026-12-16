@@ -28,13 +28,24 @@ jobs:
         run: |
           set -euo pipefail
           BINARY="$RUNNER_TEMP/libminecraftpe.so"
-          echo "=== SHA-256 ==="
-          sha256sum "$BINARY"
-          echo "=== File type ==="
-          file "$BINARY"
-          echo "=== ELF header ==="
-          readelf -h "$BINARY"
-          echo "=== GNU Build ID ==="
-          readelf -n "$BINARY" | grep -m 1 -E "Build ID:" || true
-          echo "=== Relevant ELF segments ==="
-          readelf -l "$BINARY" | grep -E "LOAD|GNU_RELRO|GNU_STACK" || true
+          REPORT="$RUNNER_TEMP/elf-report.txt"
+          {
+            echo "=== SHA-256 ==="
+            sha256sum "$BINARY"
+            echo "=== File type ==="
+            file "$BINARY"
+            echo "=== ELF header ==="
+            readelf -h "$BINARY"
+            echo "=== GNU Build ID ==="
+            readelf -n "$BINARY" | grep -m 1 -E "Build ID:" || true
+            echo "=== Relevant ELF segments ==="
+            readelf -l "$BINARY" | grep -E "LOAD|GNU_RELRO|GNU_STACK" || true
+          } | tee "$REPORT"
+
+      - name: Save inspection report
+        uses: actions/upload-artifact@v4
+        with:
+          name: minecraft-elf-report
+          path: ${{ runner.temp }}/elf-report.txt
+          if-no-files-found: error
+          retention-days: 7
