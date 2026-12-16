@@ -1,9 +1,11 @@
 {
   "type": "preload-native",
-  "name": "@MOD_NAME@",
-  "author": "@MOD_AUTHOR@",
-  "version": "@MOD_VERSION@",
-  "entry": "lib@MOD_LIBRARY_NAME@.so",
-  "icon": "@MOD_ICON@",
-  "minecraft_versions": @MOD_MINECRAFT_VERSIONS@
+  "name": "Player-Beam",
+  "author": "UnsungBaker5387",
+  "description": "This mod made a box around the player model",
+  "version": "v1.0.0",
+  "entry": "libplayer_beam.so",
+  "icon": "icon.png",
+  "overwrite_files": ["icon.png"],
+  "overwrite_folders": []
 }
