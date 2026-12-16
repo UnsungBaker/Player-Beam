@@ -68,25 +68,14 @@ def executable_segments(data: bytes) -> list[tuple[int, int, bytes]]:
 
 
 def count_matches(blob: bytes, pattern: list[int | None]) -> int:
-    width = len(pattern)
-    if width > len(blob):
-        return 0
-    fixed = [(i, value) for i, value in enumerate(pattern) if value is not None]
-    if not fixed:
-        return max(0, len(blob) - width + 1)
-    first_index, first_value = fixed[0]
-    total = 0
-    start = 0
-    while True:
-        hit = blob.find(bytes((first_value,)), start + first_index)
-        if hit < 0:
-            break
-        candidate = hit - first_index
-        if candidate >= 0 and candidate + width <= len(blob):
-            if all(blob[candidate + i] == value for i, value in fixed):
-                total += 1
-        start = candidate + 1
-    return total
+    expression = re.compile(
+        b"(?=" + b"".join(
+            b"." if value is None else re.escape(bytes((value,)))
+            for value in pattern
+        ) + b")",
+        re.DOTALL,
+    )
+    return sum(1 for _ in expression.finditer(blob))
 
 
 def main() -> int:
