@@ -122,7 +122,6 @@ add_library(${MOD_LIBRARY_NAME} SHARED
     src/mod/Config.cpp
     src/mod/MyMod.cpp
     src/mod/GameSignatureScanner.cpp
-    src/mod/GameSignatureDiagnostics.cpp
     src/mod/WorldRenderer.cpp
 )
 
