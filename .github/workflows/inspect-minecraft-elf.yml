@@ -7,6 +7,8 @@ on:
       - prototype/player-boxes
     paths:
       - ".github/workflows/inspect-minecraft-elf.yml"
+      - "scripts/elf_pattern_scan.py"
+      - "src/mod/GameSignatures.h"
 
 permissions:
   contents: read
@@ -16,6 +18,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Download release binary
         run: |
           set -euo pipefail
@@ -23,6 +28,9 @@ jobs:
             "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test2/libminecraftpe.so" \
             --output "$RUNNER_TEMP/libminecraftpe.so"
           ls -lh "$RUNNER_TEMP/libminecraftpe.so"
+
+      - name: Scan existing signatures in executable segments
+        run: python3 scripts/elf_pattern_scan.py "$RUNNER_TEMP/libminecraftpe.so"
 
       - name: Inspect hash and ELF metadata
         run: |
