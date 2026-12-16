@@ -1,5 +1,4 @@
 #include "mod/MyMod.h"
-#include "mod/GameSignatureDiagnostics.h"
 #include "mod/WorldRenderer.h"
 
 #include <filesystem>
@@ -56,23 +55,13 @@ bool PlayerBeamMod::enable() {
         "Player Beam settings loaded (box width: {}, color: {}, line thickness: {})",
         mConfig.boxWidth, mConfig.boxColor, mConfig.lineThickness);
 
-    self.getLogger().info("Checking Bedrock 1.26.70 render signatures (read-only)...");
-    const auto diagnostics = inspectGameSignatures();
-    self.getLogger().info(
-        "Signature scan: {} unique, {} missing, {} ambiguous, {} invalid",
-        diagnostics.unique, diagnostics.missing, diagnostics.ambiguous, diagnostics.invalid);
-    if (diagnostics.unique != 8) {
-        self.getLogger().warn(
-            "Renderer remains disabled: all 8 signatures must resolve uniquely before hooks can be installed");
-        return true;
-    }
-
-    if (startWorldRenderer(mConfig)) {
-        self.getLogger().info("Player box world-render hooks installed");
-    } else {
-        self.getLogger().warn(
-            "Player box renderer was not installed; no partial hooks were kept");
-    }
+    // Signature scanning previously ran synchronously from enable(), which
+    // is called on the launch/UI thread by this loader. The 1.26.70 scan
+    // stalled that thread long enough to trigger Android's ANR watchdog.
+    // Keep the mod loadable while the scanner is redesigned to run safely
+    // off-thread and the renderer's lifecycle is made asynchronous.
+    self.getLogger().warn(
+        "Player Beam renderer is temporarily disabled: non-blocking signature resolution is pending");
     return true;
 }
 
