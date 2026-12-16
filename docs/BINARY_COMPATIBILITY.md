@@ -52,3 +52,31 @@ component layouts, renderer offsets, and native allocation ownership are not
 validated. Do not enable hooks for this binary yet.
 
 See [RENDERER_ABI_AUDIT.md](RENDERER_ABI_AUDIT.md) for the source-level blockers.
+## Source-level safety review (2026-12-16)
+
+A review of the current renderer source found that the static byte scan is only
+the first gate. The following assumptions are still unverified for the device
+binary (fe42af0577971740c92ff18cd32978ef4287d824):
+
+- The eight patterns in GameSignatures.h are documented as candidates copied
+  from a 1.26.70 reference. A unique match in 1.26.71.1 does not establish that
+  the matched code still implements the same function.
+- The native function pointer declarations in WorldRenderer.cpp (including
+  FetchNearbyFn, which returns NativeActorVector by value) have not been
+  checked against the target binary's AArch64 ABI and actual C++ types.
+- Actor, renderer, camera, tessellator, material, shader-color, and mesh-data
+  offsets/sizes are hardcoded assumptions. They have not been confirmed against
+  1.26.71.1 type layouts or disassembly.
+- The actor AABB component pointer chain and the nearby-actor vector ownership /
+  release behavior are not independently verified.
+- The current runtime scanner requires 4-byte-aligned matches. The first static
+  scanner report counted byte matches without checking that alignment. The
+  updated scanner now reports candidate virtual addresses and 4-byte-aligned
+  counts separately; its next CI run must be reviewed.
+
+Consequently, the device profile remains disabled. Do not change
+kExpectedGameBuildId, install hooks, or ask the user to test this build until
+the function identities, signatures, ABI, object layouts, offsets, and memory
+ownership have been validated. The geometry unit test only checks the intended
+1.2-block box dimensions; it does not test interaction with Minecraft memory
+or the renderer.
