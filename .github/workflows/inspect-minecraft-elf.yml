@@ -1,0 +1,40 @@
+name: Inspect Minecraft ELF
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/inspect-minecraft-elf.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download release binary
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          ls -lh "$RUNNER_TEMP/libminecraftpe.so"
+
+      - name: Inspect hash and ELF metadata
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          echo "=== SHA-256 ==="
+          sha256sum "$BINARY"
+          echo "=== File type ==="
+          file "$BINARY"
+          echo "=== ELF header ==="
+          readelf -h "$BINARY"
+          echo "=== GNU Build ID ==="
+          readelf -n "$BINARY" | grep -m 1 -E "Build ID:" || true
+          echo "=== Relevant ELF segments ==="
+          readelf -l "$BINARY" | grep -E "LOAD|GNU_RELRO|GNU_STACK" || true
