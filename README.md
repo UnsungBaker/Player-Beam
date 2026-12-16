@@ -23,6 +23,10 @@ Do not change the expected Build ID just to bypass this check. The renderer's fu
 
 The config file and schema are packaged, but a dedicated in-game settings screen has not been implemented. The `lineThickness` setting is currently stored in the config model but is not yet applied by the renderer.
 
+## Binary compatibility evidence
+
+The repository release asset was inspected by CI on 2026-12-16. Its SHA-256 and GNU Build ID, plus the mismatch against the test device, are recorded in [docs/BINARY_COMPATIBILITY.md](docs/BINARY_COMPATIBILITY.md). The CI report validates the release asset only; it does not identify the binary installed on the phone.
+
 ## Safety and performance
 
 - Unknown game builds are rejected before pattern scanning.
