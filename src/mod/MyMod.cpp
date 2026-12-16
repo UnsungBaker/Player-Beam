@@ -38,6 +38,7 @@ bool PlayerBeamMod::load() {
         return false;
     }
     mConfig = mConfigFile->value();
+    mRendererCancel.store(false, std::memory_order_release);
 
     self.getLogger().info("Loaded Player Beam from {}", self.getModDir().string());
     return true;
@@ -51,29 +52,44 @@ bool PlayerBeamMod::enable() {
         return true;
     }
 
-    self.getLogger().info(
-        "Player Beam settings loaded (box width: {}, color: {}, line thickness: {})",
-        mConfig.boxWidth, mConfig.boxColor, mConfig.lineThickness);
+    if (mRendererThread.joinable()) {
+        self.getLogger().warn("Player Beam renderer startup thread is already active");
+        return true;
+    }
 
-    // Signature scanning previously ran synchronously from enable(), which
-    // is called on the launch/UI thread by this loader. The 1.26.70 scan
-    // stalled that thread long enough to trigger Android's ANR watchdog.
-    // Keep the mod loadable while the scanner is redesigned to run safely
-    // off-thread and the renderer's lifecycle is made asynchronous.
-    self.getLogger().warn(
-        "Player Beam renderer is temporarily disabled: non-blocking signature resolution is pending");
+    mRendererCancel.store(false, std::memory_order_release);
+    const ModConfig config = mConfig;
+    mRendererThread = std::thread([this, config] {
+        auto &logger = getSelf().getLogger();
+        logger.info("Resolving Bedrock 1.26.70 render signatures in background...");
+        if (startWorldRenderer(config, mRendererCancel)) {
+            logger.info("Player Beam renderer hooks are active");
+        } else if (mRendererCancel.load(std::memory_order_acquire)) {
+            logger.info("Player Beam renderer startup was cancelled");
+        } else {
+            logger.error("Player Beam renderer could not start: one or more signatures or hooks failed");
+        }
+    });
+
+    self.getLogger().info(
+        "Player Beam renderer startup scheduled (box width: {}, color: {}, line thickness: {})",
+        mConfig.boxWidth, mConfig.boxColor, mConfig.lineThickness);
     return true;
 }
 
 bool PlayerBeamMod::disable() {
     getSelf().getLogger().debug("Disabling Player Beam...");
+    mRendererCancel.store(true, std::memory_order_release);
+    if (mRendererThread.joinable()) {
+        mRendererThread.join();
+    }
     stopWorldRenderer();
     return true;
 }
 
 bool PlayerBeamMod::unload() {
     getSelf().getLogger().debug("Unloading Player Beam...");
-    stopWorldRenderer();
+    disable();
     mConfigFile.reset();
     return true;
 }
