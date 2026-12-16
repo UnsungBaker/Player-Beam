@@ -8,7 +8,7 @@ namespace player_beam {
 
 struct ModConfig {
     int version = 1;
-    bool enabled = true;
+    bool enabled = false;
     float boxWidth = 1.2f;
     std::string boxColor = "#FF2020";
     float lineThickness = 2.5f;
@@ -27,7 +27,7 @@ template <> struct pl::config::Schema<player_beam::ModConfig> {
         if (name == "version")
             return {.title = "Version", .readOnly = true};
         if (name == "enabled")
-            return {.title = "Enabled", .description = "Turns Player Beam on or off."};
+            return {.title = "Enabled", .description = "Turns Player Beam on or off. Disabled by default."};
         if (name == "boxWidth")
             return {.title = "Box Width", .description = "Width and depth of each player box, in blocks."};
         if (name == "boxColor")
