@@ -1936,3 +1936,24 @@ installation, is to extract symbol/function names and semantic anchors for
 actor enumeration, player predicates, renderer calls, and hook prologues in
 1.26.70.3, then independently re-identify them in the exact 1.26.71.1 ELF.
 No runtime signatures or offsets are changed by this finding.
+
+
+## User-supplied target binary provenance clarification (2026-12-17)
+
+The user clarified that the `libminecraftpe.so` used as the target input was
+obtained from their own Minecraft installation through the Levi launcher.
+It is therefore the actual installed game binary for the user's target
+environment, not a binary inferred from a public version label or substituted
+from another release. The copy published in this project's
+`binary-test2` release has SHA-256
+`7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329`
+and Build ID
+`fe42af0577971740c92ff18cd32978ef4287d824`.
+
+This clarification strengthens the provenance of the exact target ELF already
+recorded above; it does not change the analysis status. The 1.26.70.3 IDA
+database remains a nearby-build reference only because its recorded source
+binary hash differs. The exact 1.26.71.1 ELF from the user's Levi installation
+remains the authoritative binary for disassembly and ABI verification. The
+current runtime gate still rejects it safely, and no runtime code or signatures
+are changed by this documentation update.
