@@ -505,3 +505,34 @@ This comparison is a validation checklist, not permission to copy the other
 project's function pointers or enable hooks. Player-Beam still needs its own
 proof for each native read, call, and allocation lifetime. No runtime code,
 Build ID constant, hook, or default setting was changed by this note.
+
+
+## Reassessment of the actor-predicate candidate (2026-12-17)
+
+A direct read of the saved exact-device disassembly artifact
+(`minecraft-elf-report`, artifact `17065801704`) shows that the current
+`ActorIsPlayer` label is not justified by the evidence.
+
+At RVA `0x0f5909e0`, the first routine:
+- reads fields at offsets `+0x10` and `+0x18` from its first argument;
+- walks an indexed/hash-like table using those fields and values loaded through
+  a secondary object;
+- returns a boolean-like result in `w0`;
+- reaches its return at `0x0f590a80`, after which a separate prologue begins
+  at `0x0f590a84`.
+
+The current wildcard pattern continues across that following prologue. The
+routine's boolean return and table lookup do not establish that its argument
+is an Actor or that the result means “is player”. The 71 direct references
+show that it is widely called, not what its semantics are.
+
+This materially weakens the current actor-filter path: `g_actorIsPlayer`
+must not be treated as a verified player predicate. Before using it, inspect
+representative callers and establish the argument's concrete type and the
+meaning of the lookup key/result. A safer alternative is to find an explicit
+player-list source with a verified owner and lifetime, rather than trying to
+infer player identity from this boolean helper.
+
+No runtime code, signature, hook, offset, Build ID gate, or default setting
+was changed. The exact 1.26.71.1 profile remains rejected and is not approved
+for installation/testing.
