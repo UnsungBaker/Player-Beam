@@ -1871,3 +1871,38 @@ Keep the fail-closed gate and do not install/device-test this package on
 1.26.71.1 until exact-target actor enumeration, player identity, container
 ownership, call prototypes, and hook relocation safety are independently
 validated.
+
+
+## CI #146 and independent 1.26.71.1 candidate review (2026-12-17)
+
+CI #146 tested the current branch head `d3dc05c9e0987643d0282e47724c4b48ad863d7d` and completed successfully:
+- Run: `50077680793` (completed successfully).
+- Geometry tests, signature scanner tests, Android SDK/build-tools setup, ARM package builds, and artifact upload passed; release publishing was skipped.
+- Artifact: `17126618761`, 471,500 bytes, SHA-256 `f02ba7335eb88f0df77bbcdf95fb9045ed91c8c6b4a8d384dd1404b72528a0dc`.
+- Run: https://github.com/UnsungBaker/Player-Beam/actions/runs/50077680793
+- Artifact: https://github.com/UnsungBaker/Player-Beam/actions/runs/50077680793/artifacts/17126618761
+
+Reviewed the independent exact-build candidate in
+`TerserahGw/levimusic-android/src/NativeCandidate26711.hpp` at commit
+`e1d6ea5cf2f01ce2d30ff804e066d99a1a873660`. It records the same 1.26.71.1
+Build ID and SHA-256 as the supplied target binary and contains seven relocated
+renderer bindings plus renderer/material/layout checks. The profile explicitly
+reuses several object-layout constants from its 1.26.70.3 candidate header
+(renderer player, camera, tessellator, rotation, Level, state vector, and
+related offsets), while its comments say shared layouts are checked separately
+from relocated function entries.
+
+This is useful independent evidence for a 1.26.71.1 renderer candidate, but
+it is not a Player-Beam-ready actor enumeration contract. The corresponding
+world-renderer tick hook receives one player pointer and samples that player's
+pose; the inspected candidate does not expose a target-specific
+`ActorIsPlayer` predicate or a Level-wide player iterator. It therefore does
+not solve drawing boxes around all players. Nor does it validate Player-Beam's
+own hook prologue relocation, callback ABI, or the ownership contract of a
+player/actor collection.
+
+**Decision unchanged:** do not copy the candidate offsets into runtime code,
+do not relax the current fail-closed gate, and do not ask for device testing.
+The exact target ELF is still needed for direct call-site/prototype and
+prologue analysis; a separately validated player enumeration/predicate is
+still required for the all-player feature.
