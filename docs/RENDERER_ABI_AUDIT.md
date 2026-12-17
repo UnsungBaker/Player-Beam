@@ -1730,3 +1730,39 @@ no new target disassembly or ABI conclusion is claimed here.
 implementation change. Exact target ABI, vector ownership, player predicate,
 renderer/tessellator contracts, and hook relocation safety remain open.
 Do not install or device-test this package with runtime hooks enabled yet.
+
+
+## Exact-build actor-enumeration search and profile cross-check (2026-12-17)
+
+A further pass searched public GitHub code for these exact-build combinations:
+- `LevelGetRuntimeActorList` with Minecraft 1.26.71.1 and the target Build ID.
+- `ActorIsPlayer` with the target Build ID.
+- `NearbyActors` with Android 1.26.71.1.
+- `LevelForEachPlayer` with Minecraft 1.26.71.1.
+
+No indexed code result exposed a target-specific actor-list/player-predicate binding. This is a bounded search result, not proof that no private or unindexed implementation exists.
+
+### Cross-check of the copied 1.26.71.1 renderer profile
+
+Inspected the pinned `dip-playzzz/LeviTunes` copy at
+`97c341a6a1150be4405989440f881553a1eba0e0`, file
+`src/WorldTables.inc`, and compared its target table with the
+`TerserahGw/levimusic-android` profile pinned at
+`e1d6ea5cf2f01ce2d30ff804e066d99a1a873660`.
+
+The copied table explicitly labels seven primary target bindings:
+Tick, Render, Begin, Color, Vertex, Mesh, and MaterialGroup. Its
+additional target checks cover renderer coordinates, tessellation context,
+actor-layout access, water-layout access, material construction/lookup/use,
+mesh return, and deletion-related code. These are renderer/material checks;
+neither table declares a target-specific `LevelGetRuntimeActorList`
+or `ActorIsPlayer` binding.
+
+This cross-check supports treating the copied profile as useful evidence
+for renderer-side locations only. It does not establish a player iterator,
+actor predicate, Level acquisition, container ABI, or ownership contract.
+No Player-Beam runtime code or signature gate was changed.
+
+**Current decision:** retain the fail-closed 1.26.71.1 gate. The next
+meaningful step is exact-target ELF analysis of actor enumeration and
+player identity, not enabling the existing nearby-actor path by assumption.
