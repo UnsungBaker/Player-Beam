@@ -905,3 +905,26 @@ Pinned files reviewed:
 - `https://github.com/TerserahGw/levimusic-android/blob/e1d6ea5cf2f01ce2d30ff804e066d99a1a873660/src/NativeCandidate26703.hpp`
 - `https://github.com/TerserahGw/levimusic-android/blob/e1d6ea5cf2f01ce2d30ff804e066d99a1a873660/scripts/audit_native_26711.py`
 - `https://github.com/UnsungBaker/Player-Beam/blob/prototype/player-boxes/src/mod/GameSignatureScanner.h`
+
+
+
+## CI rebuild after profile-scope audit (2026-12-17)
+
+Workflow run `50045997534` for commit
+`d83ab7ddc1fa6bf7c1d19124926bf692c0e922f5` completed successfully.
+The job log confirms both native test executables ran before the Android
+build: `PlayerBoxGeometryTests.cpp` and `SignatureScannerTests.cpp`.
+The ARM package build and `.levipack` artifact upload also completed.
+
+Artifact:
+- ID: `17111865789`
+- Name: `player-beam`
+- SHA-256: `b033d7e24db3baaf08a6e51d457c3c9e9aa0c64ac2cfa69a2f9640dda3f3f7df`
+- Workflow: `https://github.com/UnsungBaker/Player-Beam/actions/runs/50045997534`
+
+This verifies that the current source compiles, the existing geometry and
+signature-scanner tests pass, and the package artifact is produced. It does
+not establish compatibility with the device's 1.26.71.1 binary: the scanner
+still expects the 1.26.70.3 Build ID and therefore continues to fail closed
+on the user's target version. Artifact generation is not a recommendation
+to install or test this build on that target.
