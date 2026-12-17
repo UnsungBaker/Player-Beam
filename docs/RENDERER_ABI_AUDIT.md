@@ -571,3 +571,49 @@ artifact remains **not approved for installation/testing** on the recorded
 actor-identification, AABB, allocation ownership, material, shader-color,
 and detour contracts remain unresolved. No runtime hook was enabled by
 this documentation update.
+
+
+## BedrockTools source cross-check for renderer and actor offsets (2026-12-17)
+
+A source-level comparison was made against the pinned BedrockTools revision
+`4e44324d215987e1bef5cbe249151c844b678d1d`:
+
+- `include/bedrocktools/sdk/offsets/Render.hpp` declares
+  `LevelRendererPlayer::mCamPos = 0x61C`,
+  `mSelectionBoxMaterial = 0x1090`,
+  `ScreenContext::mColorHolder = 0x30`,
+  `ScreenContext::mTessellator = 0xB0`,
+  `ShaderColor::mDirty = 0x10`,
+  `LevelRenderer::mLevelRendererPlayer = 0x440`, and
+  `OverlayMesh::RenderMeshDataSize = 0x58`. These values match the
+  corresponding constants currently used by Player Beam.
+- `src/core/RenderState.hpp` confirms that the selection material argument
+  is the address of the material field (not the pointer value stored there),
+  and that shader color is saved/restored through the color-holder pointer
+  with its dirty byte marked at +0x10.
+- `include/bedrocktools/sdk/offsets/World.hpp` declares
+  `Actor::mStateVectorComponent = 0x230`,
+  `BuiltInActorComponents::mAABBShapeComponent = 8`, and
+  `AABBShapeComponent::mAABB = 0`. This matches the current actor+0x230 /
+  actor+0x238 pointer chain and the AABB copy from the second pointer.
+- `src/modules/visual/hitbox.cpp` uses that same pointer chain, reads the
+  AABB at component offset zero, uses the same renderer/camera/material/
+  tessellator/shader offsets, and submits a 0x58-byte mesh-data buffer.
+
+This closes the *source-reference consistency* question for these particular
+fields and corrects the earlier uncertainty about why the material slot
+address is passed. It does not independently prove those layouts in the
+user's exact 1.26.71.1 binary: the cited BedrockTools revision is an earlier
+reference baseline. Nor does it validate the Player Beam detour ABI, actor
+predicate, nearby-actor container ownership, or the lifetime/readability of
+native objects. The exact device profile must remain rejected until those
+target-specific contracts are checked.
+
+Pinned references:
+- `https://github.com/QYCottage/BedrockTools/blob/4e44324d215987e1bef5cbe249151c844b678d1d/include/bedrocktools/sdk/offsets/Render.hpp`
+- `https://github.com/QYCottage/BedrockTools/blob/4e44324d215987e1bef5cbe249151c844b678d1d/include/bedrocktools/sdk/offsets/World.hpp`
+- `https://github.com/QYCottage/BedrockTools/blob/4e44324d215987e1bef5cbe249151c844b678d1d/src/core/RenderState.hpp`
+- `https://github.com/QYCottage/BedrockTools/blob/4e44324d215987e1bef5cbe249151c844b678d1d/src/modules/visual/hitbox.cpp`
+
+No runtime source, hook, function pointer, Build ID gate, or default setting
+was changed by this cross-check.
