@@ -536,3 +536,20 @@ infer player identity from this boolean helper.
 No runtime code, signature, hook, offset, Build ID gate, or default setting
 was changed. The exact 1.26.71.1 profile remains rejected and is not approved
 for installation/testing.
+
+
+## CI result for the actor-predicate reassessment (2026-12-17)
+
+The documentation-only commit `b1f89c834e18d6cdc02bc5d5b5a0fc11d05170f7`
+completed its GitHub Actions run successfully:
+- Run: https://github.com/UnsungBaker/Player-Beam/actions/runs/50020280379
+- Geometry tests: passed.
+- Signature scanner tests: passed.
+- Android ARM64 and ARMv7 package builds: passed.
+- Artifact: `player-beam` (ID `17099619817`).
+
+This validates that the current source still passes its existing tests and
+packages for both ABIs. It does **not** validate the unresolved native runtime
+contracts, and the commit changed documentation only. In particular, the
+1.26.71.1 Build ID gate and actor identification remain unresolved; the
+artifact is not approved for installation/testing on the recorded device.
