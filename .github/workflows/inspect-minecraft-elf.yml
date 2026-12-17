@@ -184,6 +184,21 @@ jobs:
             done < "$RUNNER_TEMP/actor-is-player-call-sites.txt"
           } | tee "$CALLERS"
 
+      - name: Inspect full nearby-query caller lifetimes
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          {
+            echo "Extended call-site context for returned nearby-actor containers."
+            echo "Goal: inspect how callers consume and destroy the three-pointer result."
+            for range in "0x080e2300 0x080e2800" "0x0857ca00 0x0857d500" "0x0b78a7b0 0x0b78ad00" "0x0f23e420 0x0f23e900" "0x0f2b4e00 0x0f2b5300"; do
+              read -r start stop <<< "$range"
+              echo
+              echo "=== caller range $start .. $stop ==="
+              llvm-objdump -d --start-address="$start" --stop-address="$stop" "$BINARY"
+            done
+          } | tee "$RUNNER_TEMP/actor-fetch-caller-lifetimes.txt"
+
       - name: Inspect hash and ELF metadata
         run: |
           set -euo pipefail
@@ -218,5 +233,6 @@ jobs:
             ${{ runner.temp }}/branch-references.txt
             ${{ runner.temp }}/actor-is-player-callers.txt
             ${{ runner.temp }}/target-profile-binding7.txt
+            ${{ runner.temp }}/actor-fetch-caller-lifetimes.txt
           if-no-files-found: error
           retention-days: 7
