@@ -58,7 +58,9 @@ function byte sequences and the seventh primary binding from the public
 it is not treated as an actor predicate or actor-list function.
 
 The ELF scan script now scans both the legacy candidate signatures and the
-new exact-build fingerprints. The inspection workflow also disassembles the
+new exact-build fingerprints. It also includes a clearly labeled
+cross-version `LevelGetRuntimeActorList` candidate from BedrockTools, so the
+actual target ELF can show whether that older pattern survives this update. The inspection workflow also disassembles the
 seventh binding with surrounding context and saves that report as an artifact.
 These changes improve the static evidence collection; they do not enable the
 runtime hooks.
