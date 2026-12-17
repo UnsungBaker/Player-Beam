@@ -1079,3 +1079,45 @@ or test with hooks enabled on that target yet.
    1.26.71.1 profile.
 
 No runtime code, signatures, Build ID gate, hook, or config default changed.
+
+
+## CI rebuild #129 and actor-layout cross-reference (2026-12-17)
+
+Workflow run `50050154140` for commit
+`4be2495eafd7297d06846eccc38eda375f420f60` completed successfully.
+The build job reports:
+- Player-box geometry tests: passed.
+- Signature scanner tests: passed.
+- Android SDK and build-tools setup: passed.
+- ARM package build: passed.
+- Artifact upload: passed.
+- Release publishing: skipped (not a release run).
+
+Artifact:
+- ID: `17115226218`
+- Name: `player-beam`
+- SHA-256: `4358ed7370baa3a5a8e3503f8cca1458476c9e2654d853dbbead01281c591337`
+- Workflow: https://github.com/UnsungBaker/Player-Beam/actions/runs/50050154140
+
+This is a successful compile/test/package result only. It is not runtime
+compatibility evidence for Minecraft 1.26.71.1.
+
+### Additional public-source cross-reference
+
+A repository-wide GitHub code search found the same 1.26.71.1
+`actorLayout` fingerprint at RVA `0xf5b2d18` in the pinned
+`TerserahGw/levimusic-android` profile and in
+`dip-playzzz/LeviTunes` at commit
+`97c341a6a1150be4405989440f881553a1eba0e0` (`src/WorldTables.inc`).
+This adds evidence that the fingerprint is intentionally reused as an
+exact-build preflight check by more than one public project. Neither source
+assigns it the semantics of an is-player predicate, and neither establishes
+the nearby-actor result's concrete C++ type or destruction contract.
+A targeted search for the Player-Beam candidate RVA `0xf5909e0` together
+with `ActorIsPlayer` returned no public code matches; absence from search
+results is not proof that no such implementation exists.
+
+No runtime code, signatures, Build ID gate, hook, or config default changed.
+The 1.26.71.1 profile remains blocked until player identification,
+container ownership, component layouts, and hook ABI/prologue checks are
+independently established.
