@@ -193,3 +193,28 @@ The exact-build header must not be wired into the hook path until function
 entry boundaries, callback prototypes, container ownership, actor filtering,
 and object layouts have been independently checked. No runtime compatibility
 claim is made by the successful packaging workflow.
+
+
+## Actor predicate candidate re-evaluation (2026-12-17)
+
+The legacy `ActorIsPlayer` byte pattern also matches at target RVA
+`0x0f5909e0`, but the target disassembly does not support retaining that
+semantic label. The candidate body reads an ECS/entity-context-related
+structure, performs registry/handle-style bounds and generation checks, and
+returns a boolean. The inspected callers include network/status and other
+non-obvious contexts; the call-site evidence does not show a player-class
+comparison. The byte match therefore does **not** establish an actor-is-player
+predicate in 1.26.71.1 and may instead be a generic entity validity helper.
+
+This candidate must not be bound to `ActorIsPlayerFn` for the target. The
+legacy pattern remains only in the old-build research/signature inventory
+until separately revalidated against its original build. A target-specific
+player predicate still needs to be found from a verified function boundary
+and caller semantics, or replaced with another independently validated player
+identification mechanism. The existing runtime Build ID gate remains closed.
+
+The successful package workflow [run 50094578322](https://github.com/UnsungBaker/Player-Beam/actions/runs/50094578322)
+produced artifact `player-beam` (ID `17136085971`, SHA-256
+`123f0a9859456db675017728d2e218b83dfab671a1c91bbb4e1b0b810c390c2c`).
+This confirms packaging and CI tests only; it does not establish runtime ABI
+compatibility.
