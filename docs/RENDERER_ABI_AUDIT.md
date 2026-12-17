@@ -1293,3 +1293,71 @@ No runtime source, signature, Build ID gate, hook, or config default changed.
 Keep the 1.26.71.1 path fail-closed and disabled until those contracts are
 independently established. CI success proves compilation, existing tests,
 and artifact packaging only; it is not runtime compatibility evidence.
+
+
+## CI rebuild #133 and focused active-source review (2026-12-17)
+
+Workflow run `50055299147` tested commit
+`f9eeef1ea57ba38e69cb5e92c3a0052ac42e4605` and completed successfully.
+The build job reports:
+- Player-box geometry tests: passed.
+- Signature scanner tests: passed.
+- Android SDK/build-tools setup: passed.
+- ARM package build: passed.
+- Artifact upload: passed.
+- Release publishing: skipped (not a release run).
+
+Artifact:
+- ID: `17117862032`
+- Name: `player-beam`
+- Size: 471,452 bytes
+- SHA-256: `9bbd1e407946f8a668b3f3c112b2b453fd453e9eb176175f7a3f0dc4d073ddd6`
+- Workflow: https://github.com/UnsungBaker/Player-Beam/actions/runs/50055299147
+
+This confirms the current branch compiles, passes its existing automated tests, and
+packages successfully. It does not establish runtime compatibility with Minecraft
+1.26.71.1.
+
+### Additional active-source review
+
+Re-read the current `WorldRenderer.cpp`, `GameSignatures.h`,
+`GameSignatureScanner.cpp`, and `GameSignatureDiagnostics.cpp`.
+
+The review confirms these unresolved assumptions are active implementation
+contracts, not merely documentation concerns:
+
+- `tickDetour(void* actor)` treats any callback argument accepted by the
+  unresolved `ActorIsPlayer` candidate as the local-player snapshot. The
+  source does not independently establish that this tick target is invoked
+  only for the local player. If it is invoked for multiple player actors,
+  the snapshot can be overwritten by another player. A target-specific local
+  player identity source or verified callback contract is required.
+- The nearby-actor return is interpreted as a three-pointer vector of
+  `{actor, distanceSquared}` entries, and `BufferGuard` releases
+  `begin` through `_ZdlPv`. The exact target's returned container,
+  allocation provenance, and ownership transfer remain unproven.
+- The actor identity candidate is called as `bool(void*)`, and the AABB
+  path reads a pointer at actor offset `0x238`; neither semantic nor
+  component layout has been proven against exact 1.26.71.1 call sites.
+- Renderer/tessellator/material/shader-color layouts and hook callback
+  prototypes remain source-reference-derived rather than fully verified
+  against the target ELF.
+
+The scanner still expects the 1.26.70.3 Build ID
+`c49cfa3e05869104c8915406b8865945b9d9c8a7`. The config remains disabled
+by default. No runtime code, signatures, Build ID gate, hook, or config
+default was changed.
+
+### Next blocking checks
+
+1. Prove whether the tick target receives only the local player or identify
+   a reliable local-player pointer source.
+2. Establish the exact nearby-result C++ layout, allocator, and destructor
+   contract in the 1.26.71.1 ELF.
+3. Resolve player identity and actor/AABB component semantics from exact
+   target callers and data access.
+4. Verify renderer arguments and hook prologue relocation before creating
+   and enabling a dedicated 1.26.71.1 profile.
+
+Until then, keep the current fail-closed Build ID gate and disabled default.
+Do not install or device-test with hooks enabled on 1.26.71.1.
