@@ -1766,3 +1766,30 @@ No Player-Beam runtime code or signature gate was changed.
 **Current decision:** retain the fail-closed 1.26.71.1 gate. The next
 meaningful step is exact-target ELF analysis of actor enumeration and
 player identity, not enabling the existing nearby-actor path by assumption.
+
+
+
+## CI #144 and latest branch verification (2026-12-17)
+
+Workflow run `50070213129` tested the exact branch-head commit
+`cd5e38b8229947aa0a99b042f2bd33e2491fdbf6` and completed successfully.
+
+- Geometry tests: passed.
+- Signature scanner tests: passed.
+- Android SDK/build-tools setup: passed.
+- ARM package builds: passed.
+- Artifact upload: passed; release publishing was skipped.
+- Artifact ID: `17124212690`, name: `player-beam`, size: 471,452 bytes.
+- Artifact SHA-256: `34db79db2fde56e17b864a04b1a658d7c3439c72bc9de262af889e12cb9eecf1`.
+- Workflow: https://github.com/UnsungBaker/Player-Beam/actions/runs/50070213129
+- Artifact: https://github.com/UnsungBaker/Player-Beam/actions/runs/50070213129/artifacts/17124212690
+
+This verifies compilation, existing unit tests, and package generation for the
+latest branch head. It does not verify runtime behavior or close any native ABI,
+actor-enumeration, ownership, layout, or hook-relocation blocker.
+
+A fresh source read confirms the target gate remains fail-closed: the active
+scanner still expects the 1.26.70.3 Build ID, so the supplied 1.26.71.1 binary
+is rejected before signature scans and hooks. No runtime code or gate was
+changed by this CI verification. Do not install or device-test this package
+on the target build yet.
