@@ -554,3 +554,13 @@ This is another successful build/package check only. It does not validate runtim
 function prototypes, object layouts, hook relocation, or in-game rendering.
 The 1.26.71.1 runtime profile remains unapproved and the compatibility gate
 must remain closed until those target-specific ABI questions are resolved.
+
+
+## Subsequent package CI runs #188 and #189 (2026-12-17)
+
+Two additional package workflow runs completed successfully:
+
+- [Run #188](https://github.com/UnsungBaker/Player-Beam/actions/runs/50155465115), commit `c233294cd33959b3dee9878085ad39e2f7b32965`: geometry tests, signature scanner tests, fail-closed runtime-gate regression, Android build setup, package compilation, and artifact upload passed. Artifact ID `17164066413`, size 471,451 bytes, SHA-256 `8d80dc6830f8c516e3daa3082452e0dc910e77c8f1601c4bb87ad7f03b8fbf35`.
+- [Run #189](https://github.com/UnsungBaker/Player-Beam/actions/runs/50155474881), commit `a7c08ba7c94e5fd5fab9c74efb670feaa77cf132`: the same checks and package steps passed. Artifact ID `17163862421`, size 471,497 bytes, SHA-256 `f132e7497f00ef542011346acadc51e959d9b8f0df68f936110fbc13d7963159`.
+
+Both runs validate compilation, tests, and packaging only. They do not validate the Minecraft 1.26.71.1 runtime ABI. The exact-build actor identity mechanism, safe player enumeration, query-result ownership, hook ABI/relocation, and renderer object layouts remain unresolved. No runtime hooks were enabled and the target Build ID gate remains closed.
