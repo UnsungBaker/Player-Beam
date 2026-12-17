@@ -1559,3 +1559,47 @@ A fresh source review of `src/mod/WorldRenderer.cpp`, `src/mod/GameSignatures.h`
 The renderer still depends on unresolved target-specific contracts: the `NormalTick` callback argument, `ActorIsPlayer` identity/prototype, nearby-actor vector return and allocator ownership, actor state/AABB component slots, and renderer/tessellator/material/shader-color/mesh layouts. The current source declares these assumptions explicitly in native function-pointer types and constants, but the successful build does not prove them.
 
 **Decision:** no runtime code or Build ID gate was changed. Do not install hooks or ask the user to test this build on 1.26.71.1 until the exact binary contracts are verified.
+
+
+
+## CI #139 and exact-profile audit-script cross-check (2026-12-17)
+
+Workflow run `50063404973` tested commit
+`6e86339fb0d2f6075fc34f7ba0cec3f6a78d82e0` and completed successfully.
+
+- Geometry tests: passed.
+- Signature scanner tests: passed.
+- Android SDK/build-tools setup: passed.
+- ARM package builds: passed.
+- Artifact upload: passed; release publishing was skipped.
+- Artifact ID: `17121676908`, name `player-beam`, 471,451 bytes.
+- SHA-256: `a3f450fc1ecf625f9c44d17aa483247a2308786ac2576beba482ac0361ca1f9c`.
+- Workflow: https://github.com/UnsungBaker/Player-Beam/actions/runs/50063404973
+- Artifact: https://github.com/UnsungBaker/Player-Beam/actions/runs/50063404973/artifacts/17121676908
+
+A further read of the independent pinned
+`TerserahGw/levimusic-android@e1d6ea5cf2f01ce2d30ff804e066d99a1a873660`
+profile and its `scripts/audit_native_26711.py` confirms the scope of its
+exact-build verification:
+
+- The script checks the ELF SHA-256 and Build ID, ARM64 ELF identity, all
+  27 declared fingerprints in `NativeCandidate26711.hpp`, eight direct
+  branch destinations, and the material-group address derivation.
+- The profile's seven primary bindings cover tick, render, tessellator
+  begin/color/vertex, mesh submission, and the additional function at
+  `0x902bccc`. They do not establish Player-Beam's
+  `ActorIsPlayer` candidate or nearby-actor container contract.
+- The `actorLayout` fingerprint at `0xf5b2d18` is included in the
+  script's 27 checks. However, the profile inherits its actor component
+  offsets from the 1.26.70.3 base header; this is not an independent
+  proof of the complete actor/AABB chain on 1.26.71.1.
+- The external script's additional branch checks and renderer/material
+  checks are useful cross-validation, but they do not validate
+  Player-Beam's C++ detour prototypes, hook relocation safety, actor
+  enumeration ownership, or multiplayer filtering.
+
+This strengthens confidence in several renderer code locations and
+preflight fingerprints, but it does not close the runtime blockers.
+No runtime source, signature table, Build ID gate, hook, or config default
+was changed. The 1.26.71.1 path remains fail-closed; do not install or
+device-test it with hooks enabled yet.
