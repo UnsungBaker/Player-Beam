@@ -71,6 +71,31 @@ jobs:
           BINARY="$RUNNER_TEMP/libminecraftpe.so"
           llvm-objdump -d --start-address=0x0f5b5c50 --stop-address=0x0f5b6c50 "$BINARY" | tee "$RUNNER_TEMP/actor-fetch-extended.txt"
 
+      - name: Inspect nearby-actor helper and direct callers
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          {
+            echo "Helper called after nearby-actor distance records are built; identity not assumed."
+            llvm-objdump -d --start-address=0x0f5b6c78 --stop-address=0x0f5b7078 "$BINARY"
+          } | tee "$RUNNER_TEMP/actor-fetch-helper.txt"
+          {
+            echo "Call-site windows for direct B/BL references to ActorFetchNearbyActorsSorted."
+            for address in 0x080e2320 0x0857ca34 0x0b78a7d8 0x0f23e44c 0x0f23e8bc 0x0f2b4e30; do
+              start=$((address - 96))
+              stop=$((address + 160))
+              echo
+              echo "=== caller around $address ==="
+              llvm-objdump -d --start-address="$start" --stop-address="$stop" "$BINARY"
+            done
+          } | tee "$RUNNER_TEMP/actor-fetch-callers.txt"
+
+      - name: Inspect NormalTick candidate with extended window
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          llvm-objdump -d --start-address=0x0a4f8d0c --stop-address=0x0a4f9d0c "$BINARY" | tee "$RUNNER_TEMP/normal-tick-extended.txt"
+
       - name: Find direct branches to candidate addresses
         run: python3 scripts/elf_branch_refs.py "$RUNNER_TEMP/libminecraftpe.so" | tee "$RUNNER_TEMP/branch-references.txt"
 
@@ -100,6 +125,9 @@ jobs:
             ${{ runner.temp }}/elf-report.txt
             ${{ runner.temp }}/disassembly-report.txt
             ${{ runner.temp }}/actor-fetch-extended.txt
+            ${{ runner.temp }}/actor-fetch-helper.txt
+            ${{ runner.temp }}/actor-fetch-callers.txt
+            ${{ runner.temp }}/normal-tick-extended.txt
             ${{ runner.temp }}/branch-references.txt
           if-no-files-found: error
           retention-days: 7
