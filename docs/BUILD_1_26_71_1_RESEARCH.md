@@ -515,3 +515,24 @@ validate target runtime compatibility. The exact target actor/player
 identification, local-player source, nearby-query container ownership,
 callback prototypes, and renderer/object layouts remain unresolved. No
 runtime hook or target Build ID allowlist was changed.
+
+
+## Package CI confirmation after workflow #186 documentation (2026-12-17, workflow run #187)
+
+The package workflow for commit
+`5f7b27bb668ee837e5647532977f16a84ad90024` completed successfully:
+[workflow run #187](https://github.com/UnsungBaker/Player-Beam/actions/runs/50153391891).
+
+The player-box geometry tests, signature-scanner tests, and
+`RuntimeCompatibilityGateTests.cpp` fail-closed regression test all passed.
+Android SDK/build-tools setup, package compilation, and artifact upload also
+passed. The uploaded `player-beam` artifact is ID `17163046033`, size
+471,496 bytes, SHA-256
+`c61523978b7c2f471c280019d942cc5c0246e1809680fef77bf910117bb675af`.
+
+This is another successful CI/package result only. It does not prove
+compatibility with Minecraft 1.26.71.1 and does not make the package ready
+for in-game testing. The target runtime gate remains closed while player
+identification, actor-query ownership, hook callback/relocation safety, and
+renderer/object ABI contracts remain unproven. No runtime code or version
+gate was changed for this run.
