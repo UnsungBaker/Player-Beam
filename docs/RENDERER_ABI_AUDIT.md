@@ -111,3 +111,89 @@ candidate functions' names.
 No source hooks, function pointer declarations, Build ID gates, or runtime
 configuration were changed as a result of this first disassembly pass.
 The 1.26.71.1 device profile remains **not approved for installation/testing**.
+
+
+## Expanded target-binary disassembly pass (2026-12-17)
+
+Inspection workflow:
+- Run: https://github.com/UnsungBaker/Player-Beam/actions/runs/49942333430
+- Commit inspected: `5007534e06cd81e1b41c62021022d2be32840fcc`
+- Artifact: `minecraft-elf-report` (successful; 512-byte window per candidate)
+- Artifact ID: `17064833788`
+- The report again matches the device library exactly:
+  - SHA-256: `7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329`
+  - Build ID: `fe42af0577971740c92ff18cd32978ef4287d824`
+
+### Additional observations
+
+- `RenderLevel` at candidate address `0x0ad69980` has a substantial
+  stack frame and reads through the object at `this + 0x440`, including
+  floating-point values around `+0x61C` through `+0x630`. This is
+  consistent with the source's renderer/camera assumptions, but does not
+  prove the class identity, field meanings, or the candidate's entry point.
+- `NormalTick` at `0x0a4f8d0c` begins with a substantial stack frame and
+  uses many fields of its first object. The excerpt does not identify the
+  object or validate the declared tick prototype.
+- `TessellatorBegin` at `0x0a1ed7d0` has a conventional prologue, receives
+  integer values in `w2`, `w3`, and `w4`, and updates state including
+  offsets `0x290`, `0x298`, and `0x299`. This is consistent with a
+  buffer-begin/state-setup routine, but its enum meanings and complete
+  prototype are not established.
+- `TessellatorColor` at `0x0a1edd84` is a short leaf-like sequence: it
+  scales four FP inputs by 255, converts/clamps channel values, packs them,
+  and stores a 32-bit value at object offset `0x1B0`. A return occurs
+  within the excerpt. This is strong evidence for a color setter, but the
+  exact object layout and calling convention still require call-site
+  confirmation.
+- `TessellatorVertex` at `0x0a1ee020` reads the counters at `0x290`
+  and `0x294`, increments one, and performs floating-point transforms
+  before writing buffered data. This strengthens the buffered-vertex-writer
+  interpretation; it does not establish all three arguments or the object
+  layout.
+- `MeshHelpersRenderMeshImmediately2` at `0x0ad31764` has a conventional
+  prologue, saves its four incoming general-purpose argument registers, and
+  calls several helper routines. The excerpt is consistent with a mesh
+  submission path, but does not validate the source declaration's argument
+  types, mesh-data size, or material parameter.
+- `ActorIsPlayer` at `0x0f5909e0` is followed by a compact sequence that
+  returns a boolean-like result in `w0` and has explicit zero-return paths.
+  The instructions perform handle/table lookups and comparisons. This
+  supports a predicate-shaped prototype, but the semantic identity
+  "is player" still needs call-site or type evidence.
+- `ActorFetchNearbyActorsSorted` at `0x0f5b5c50` begins by moving
+  `x8` into a saved register and initializing three pointer-sized fields
+  through it. Under the AArch64 C++ ABI, this is consistent with a hidden
+  indirect-result pointer for a large returned object. The excerpt also
+  performs 16-byte element-count arithmetic and calls `_Znwm` (operator
+  new) for storage growth. This confirms that the result is more complex
+  than a simple borrowed pointer. The 512-byte window ends while the
+  routine is still executing, so it does **not** establish the full element
+  type, final return path, allocator pairing, or caller's destruction
+  responsibility. Do not assume that releasing `begin` via `_ZdlPv`
+  is correct.
+
+### Updated interpretation
+
+The longer excerpts materially strengthen the interpretations of the
+Tessellator color and vertex candidates, and reveal an indirect-result
+convention plus dynamic allocation in the nearby-actor candidate. They do
+not close the safety blockers. In particular, no candidate has yet been
+validated by complete call-site analysis, and the nearby-actor container's
+allocation/deallocation contract remains unresolved.
+
+### Remaining static work
+
+1. Disassemble larger ranges around `ActorFetchNearbyActorsSorted` and
+   follow its full epilogue, allocation, copy, and destruction paths.
+2. Find call sites for each candidate and compare register setup with the
+   C++ declarations in `WorldRenderer.cpp`.
+3. Establish whether each signature match is the true function entry and
+   whether any hook target has a safe, relocatable prologue.
+4. Identify actor component types and prove the AABB pointer chain, including
+   the unexplained `actor + 0x230` / `actor + 0x238` reads.
+5. Validate renderer, camera, tessellator, material, shader, and mesh layouts
+   before using the corresponding offsets.
+
+No runtime hooks, function-pointer declarations, Build ID gates, or config
+defaults were changed after this pass. The 1.26.71.1 device profile remains
+**not approved for installation/testing**.
