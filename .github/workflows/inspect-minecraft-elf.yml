@@ -99,6 +99,31 @@ jobs:
       - name: Find direct branches to candidate addresses
         run: python3 scripts/elf_branch_refs.py "$RUNNER_TEMP/libminecraftpe.so" | tee "$RUNNER_TEMP/branch-references.txt"
 
+      - name: Inspect direct callers of ActorIsPlayer candidate
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          CALLERS="$RUNNER_TEMP/actor-is-player-callers.txt"
+          python3 - <<'PY' > "$RUNNER_TEMP/actor-is-player-call-sites.txt"
+          import sys
+          sys.path.insert(0, "scripts")
+          import elf_branch_refs
+          refs = elf_branch_refs.scan(open(sys.argv[1], "rb").read())
+          for address, kind in refs[elf_branch_refs.CANDIDATES["ActorIsPlayer"]]:
+              print(f"{address:#x} {kind}")
+          PY
+          {
+            echo "Direct call-site windows for ActorIsPlayer candidate."
+            echo "These windows are evidence for argument setup only; they do not prove semantic identity."
+            while read -r address kind; do
+              start=$((address - 96))
+              stop=$((address + 128))
+              echo
+              echo "=== $kind at $address ==="
+              llvm-objdump -d --start-address="$start" --stop-address="$stop" "$BINARY"
+            done < "$RUNNER_TEMP/actor-is-player-call-sites.txt"
+          } | tee "$CALLERS"
+
       - name: Inspect hash and ELF metadata
         run: |
           set -euo pipefail
@@ -129,5 +154,6 @@ jobs:
             ${{ runner.temp }}/actor-fetch-callers.txt
             ${{ runner.temp }}/normal-tick-extended.txt
             ${{ runner.temp }}/branch-references.txt
+            ${{ runner.temp }}/actor-is-player-callers.txt
           if-no-files-found: error
           retention-days: 7
