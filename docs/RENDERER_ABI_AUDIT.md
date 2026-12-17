@@ -1957,3 +1957,60 @@ binary hash differs. The exact 1.26.71.1 ELF from the user's Levi installation
 remains the authoritative binary for disassembly and ABI verification. The
 current runtime gate still rejects it safely, and no runtime code or signatures
 are changed by this documentation update.
+
+
+
+## Target nearby-result caller lifetime trace (2026-12-17)
+
+Inspection workflow:
+- Run: https://github.com/UnsungBaker/Player-Beam/actions/runs/50158203089
+- Commit: `ee90a24e557a6eadaf05d92d3d35acfc093d4e6a`
+- Artifact ID: `17164826517`, `minecraft-elf-report`
+- Artifact SHA-256: `1d9ff90778da93808833b69749de90f537f59b2145c59f8f943ace0f3a17545e`
+- Target ELF identity remains SHA-256 `7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329`,
+  Build ID `fe42af0577971740c92ff18cd32978ef4287d824`.
+
+### What the wider caller windows establish
+
+The call at `0x0f23e44c` provides a particularly useful ownership trace:
+
+- It prepares an output address in `x8` and calls the nearby-query candidate
+  at `0x0f5b5c50`.
+- It loads begin/end pointers from the returned 24-byte object.
+- Its iteration advances the record pointer by `0x10` bytes and loads the
+  actor pointer from the first eight bytes of each record.
+- On the normal completion path, it loads the returned begin pointer and
+  calls `_ZdlPv` at `0x0f23e6f8`. An exception/cleanup path also releases
+  the same allocation through `_ZdlPv` at `0x0f23e774`.
+- The nearby-query routine itself allocates/grows its record storage through
+  `_Znwm` and writes 16-byte records. Together, these are direct target-build
+  evidence for the returned storage's new/delete pairing and caller-owned
+  lifetime.
+
+This substantially closes the earlier uncertainty about whether freeing the
+returned `begin` allocation with `_ZdlPv` is consistent with the target's
+own caller. The 16-byte stride and actor pointer at record offset zero are
+also independently visible in the caller. The second 4-byte field is still
+interpreted as squared distance based on the producer's floating-point
+calculation; its exact declared C++ type and padding remain inferred.
+
+### What this does not establish
+
+- The full C++ type and allocator traits of the 24-byte result object.
+- Whether every call-site uses the same result contract.
+- The meaning of the third query argument and the complete filtering rules.
+- Whether the returned collection is limited by radius/type or contains only
+  players. It must not be treated as a player-only list.
+- The identity and semantics of the current `ActorIsPlayer` candidate.
+- Any renderer/tessellator callback ABI, object layout, or hook-prologue safety.
+
+**Implementation decision:** the target evidence now supports the current
+three-pointer result shape, 16-byte record stride, and `_ZdlPv` storage
+release much more strongly. Do not remove the player predicate or enable the
+target profile: actor identity, local-player acquisition, render ABI, layouts,
+and hook relocation remain independent blockers. No runtime source or Build
+ID gate was changed by this analysis.
+
+The companion build workflow #191 also completed successfully:
+https://github.com/UnsungBaker/Player-Beam/actions/runs/50158203001
+This confirms compilation/package checks only, not runtime compatibility.
