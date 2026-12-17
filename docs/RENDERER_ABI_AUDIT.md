@@ -861,3 +861,47 @@ changed.
 Pinned references:
 - `https://github.com/TerserahGw/levimusic-android/blob/e1d6ea5cf2f01ce2d30ff804e066d99a1a873660/src/NativeCandidate26711.hpp`
 - `https://github.com/TerserahGw/levimusic-android/blob/e1d6ea5cf2f01ce2d30ff804e066d99a1a873660/src/WorldLyrics3D.hpp`
+
+
+
+## Scope audit of the independent 1.26.71.1 profile (2026-12-17)
+
+Reopened the exact external profile and its audit script at
+`TerserahGw/levimusic-android@e1d6ea5cf2f01ce2d30ff804e066d99a1a873660`,
+rather than relying on the earlier summary.
+
+The 1.26.71.1 header contains seven primary bindings: the six shared
+renderer/tessellator candidates plus `0x902bccc`. The audit script derives
+the material-group address `0x141bece8` from that seventh binding and
+checks its data-segment placement. It is therefore a material-group
+reference, not an actor/player predicate. The additional actor-adjacent
+fingerprints (`isGliding`, `onGround`, and `actorLayout`) are separate
+observations; none is identified by the script as an actor-is-player
+function, nor does the script validate a nearby-actor result container.
+
+The 1.26.71.1 header explicitly imports the renderer-player, camera,
+tessellator, rotation, and level offsets from the 1.26.70.3 header. The base
+header lists actor state-vector and other world offsets, but those inherited
+constants are not re-derived by the 1.26.71.1 script. This means the exact
+Build ID/hash and the target's renderer instruction fingerprints are
+well-supported, while inherited object layouts and actor-side semantics
+remain a separate evidence gap.
+
+A second check against Player-Beam's own source confirms the current
+`GameSignatureScanner.h` still gates on the 1.26.70.3 Build ID
+`c49cfa3e05869104c8915406b8865945b9d9c8a7`, while the device's 1.26.71.1
+identity is `fe42af0577971740c92ff18cd32978ef4287d824`. The mismatch is
+intentional fail-closed behavior. Do not change the expected ID until a
+complete target profile and runtime ABI checks exist.
+
+Decision: no runtime code, signatures, hooks, Build ID gate, or configuration
+defaults changed. In particular, the 1.26.71.1 profile is not sufficient
+evidence to enable Player-Beam. Remaining blockers include exact player
+identification/enumeration, actor/component layouts, nearby-vector ownership
+and deallocation, and the callback/trampoline ABI for every hook.
+
+Pinned files reviewed:
+- `https://github.com/TerserahGw/levimusic-android/blob/e1d6ea5cf2f01ce2d30ff804e066d99a1a873660/src/NativeCandidate26711.hpp`
+- `https://github.com/TerserahGw/levimusic-android/blob/e1d6ea5cf2f01ce2d30ff804e066d99a1a873660/src/NativeCandidate26703.hpp`
+- `https://github.com/TerserahGw/levimusic-android/blob/e1d6ea5cf2f01ce2d30ff804e066d99a1a873660/scripts/audit_native_26711.py`
+- `https://github.com/UnsungBaker/Player-Beam/blob/prototype/player-boxes/src/mod/GameSignatureScanner.h`
