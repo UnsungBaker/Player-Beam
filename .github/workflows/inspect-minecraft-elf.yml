@@ -76,7 +76,6 @@ jobs:
           MeshHelpersRenderMeshImmediately2 0x0ad31764
           ActorIsPlayer 0x0f5909e0
           ActorFetchNearbyActorsSorted 0x0f5b5c50
-          LevelGetRuntimeActorListCrossVersionCandidate 0x0fc5dd54
           MaterialGroupCommon 0x0902bccc
           CANDIDATES
           } | tee "$REPORT"
@@ -185,34 +184,6 @@ jobs:
             done < "$RUNNER_TEMP/actor-is-player-call-sites.txt"
           } | tee "$CALLERS"
 
-      - name: Inspect cross-version Level actor-list candidate and direct callers
-        run: |
-          set -euo pipefail
-          BINARY="$RUNNER_TEMP/libminecraftpe.so"
-          python3 - "$BINARY" <<'PY' > "$RUNNER_TEMP/level-actor-list-call-sites.txt"
-          import sys
-          sys.path.insert(0, "scripts")
-          import elf_branch_refs
-          refs = elf_branch_refs.scan(open(sys.argv[1], "rb").read())
-          address = elf_branch_refs.CANDIDATES["LevelGetRuntimeActorListCrossVersionCandidate"]
-          print(f"candidate {address:#x}")
-          for source, kind in refs[address]:
-              print(f"{source:#x} {kind}")
-          PY
-          {
-            echo "Cross-version LevelGetRuntimeActorList byte-pattern candidate."
-            echo "This older-build fingerprint is not proof of function identity or ABI."
-            llvm-objdump -d --start-address=0x0fc5dd54 --stop-address=0x0fc5e154 "$BINARY"
-            while read -r address kind; do
-              [ "$address" = "candidate" ] && continue
-              start=$((address - 96))
-              stop=$((address + 160))
-              echo
-              echo "=== $kind caller at $address ==="
-              llvm-objdump -d --start-address="$start" --stop-address="$stop" "$BINARY"
-            done < "$RUNNER_TEMP/level-actor-list-call-sites.txt"
-          } | tee "$RUNNER_TEMP/level-actor-list-candidate.txt"
-
       - name: Inspect hash and ELF metadata
         run: |
           set -euo pipefail
@@ -246,7 +217,6 @@ jobs:
             ${{ runner.temp }}/normal-tick-extended.txt
             ${{ runner.temp }}/branch-references.txt
             ${{ runner.temp }}/actor-is-player-callers.txt
-            ${{ runner.temp }}/level-actor-list-candidate.txt
             ${{ runner.temp }}/target-profile-binding7.txt
           if-no-files-found: error
           retention-days: 7
