@@ -1793,3 +1793,44 @@ scanner still expects the 1.26.70.3 Build ID, so the supplied 1.26.71.1 binary
 is rejected before signature scans and hooks. No runtime code or gate was
 changed by this CI verification. Do not install or device-test this package
 on the target build yet.
+
+
+## 1.26.71.1 profile cross-check and CI #145 (2026-12-17)
+
+A second public copy of the target profile was inspected in
+`dip-playzzz/LeviTunes/src/WorldTables.inc` at commit
+`97c341a6a1150be4405989440f881553a1eba0e0`. It independently labels the
+ARM64 Build ID as `fe42af0577971740c92ff18cd32978ef4287d824`, matching the
+target binary metadata previously supplied. Its seven primary bindings cover
+Tick, Render, Begin, Color, Vertex, Mesh, and MaterialGroup. Its additional
+target checks cover renderer coordinates, tessellation context, actor layout,
+water layout, material construction/layout, key dispatch, mesh return,
+material lookup/pointee/map/use, and deletion paths.
+
+This is useful renderer-side evidence, but it still does **not** provide
+Player-Beam's required `ActorIsPlayer` predicate, a target-specific
+Level/player enumeration binding, or proof of the ownership/ABI of the
+enumerated actor collection. The exact-target profile therefore does not
+justify enabling the player-list or render hooks. The runtime gate remains
+fail-closed for 1.26.71.1.
+
+The public 1.26.60.4 Dobby reference was also checked for
+`LevelGetRuntimeActorList`, `LevelForEachPlayer`, and
+`LevelGetPrimaryLocalPlayer`. It explicitly leaves the first two offsets
+unmapped for that build and validates Level vtable slots before use. This
+supports the general strategy of validating a client-owned player registry,
+but is not address/ABI evidence for 1.26.71.1 and is not copied into runtime
+code.
+
+CI #145 tested this documentation checkpoint at commit
+`f081517810ee0085fe78517751f815b3c38b4254`:
+- Run: `50071320296` (completed successfully).
+- Geometry tests, signature scanner tests, Android setup, ARM package builds,
+  and artifact upload all passed; release publishing was skipped.
+- Artifact: `17124198683`, 471,451 bytes, SHA-256
+  `7b113c7ab19e3f092c85597c68e4000048d2367d36c2b00535577a5dfc2afe3d`.
+- Run URL: https://github.com/UnsungBaker/Player-Beam/actions/runs/50071320296
+- Artifact URL: https://github.com/UnsungBaker/Player-Beam/actions/runs/50071320296/artifacts/17124198683
+
+This confirms packaging and static checks only. It does not validate runtime
+compatibility or make the package ready for device testing.
