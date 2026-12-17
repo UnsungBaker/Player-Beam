@@ -104,7 +104,7 @@ jobs:
           set -euo pipefail
           BINARY="$RUNNER_TEMP/libminecraftpe.so"
           CALLERS="$RUNNER_TEMP/actor-is-player-callers.txt"
-          python3 - <<'PY' > "$RUNNER_TEMP/actor-is-player-call-sites.txt"
+          python3 - "$BINARY" <<'PY' > "$RUNNER_TEMP/actor-is-player-call-sites.txt"
           import sys
           sys.path.insert(0, "scripts")
           import elf_branch_refs
