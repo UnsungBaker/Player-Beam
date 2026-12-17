@@ -40,3 +40,29 @@ and verify:
 A matching Build ID alone is necessary but not sufficient. CI compilation and signature
 pattern parsing are not runtime validation. Until the checks above are complete, the
 existing unknown-build gate remains intentional and no player-box hooks should be installed.
+
+
+## Work resumed using the supplied target ELF
+
+The maintainer explicitly authorized using the already supplied
+`libminecraftpe.so` from the `binary-test2` release as the test target and
+asked that no further provenance/reliability check be spent on that file.
+Accordingly, the remaining work is focused on technical compatibility rather
+than searching for another copy of the binary.
+
+A target-specific fingerprint header,
+`src/mod/GameSignatures_1_26_71_1.h`, now records the six renderer/tick
+function byte sequences and the seventh primary binding from the public
+1.26.71.1 profile. The seventh binding is deliberately named
+`TargetProfileBinding7`: its semantic identity has not been established and
+it is not treated as an actor predicate or actor-list function.
+
+The ELF scan script now scans both the legacy candidate signatures and the
+new exact-build fingerprints. The inspection workflow also disassembles the
+seventh binding with surrounding context and saves that report as an artifact.
+These changes improve the static evidence collection; they do not enable the
+runtime hooks.
+
+The exact-build actor predicate, full player enumeration, actor-query
+container ownership, and remaining render/object ABI contracts are still open.
+The runtime Build ID gate and disabled-by-default config remain unchanged.
