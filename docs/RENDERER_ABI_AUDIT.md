@@ -2128,3 +2128,51 @@ Build workflow #194 completed successfully:
 
 This is a successful compile/package workflow result only. It does not validate
 runtime compatibility, hook safety, player enumeration, or in-game rendering.
+
+
+## Initial renderer/tessellator entry-window review (2026-12-17)
+
+The exact-target disassembly provides useful but still incomplete evidence for
+the rendering candidates:
+
+- `RenderLevel` at `0x0ad69980` begins with a plausible AArch64 stack-frame
+  prologue, preserves the three incoming general-purpose argument registers
+  (`x0`, `x1`, `x2`) for later use, accesses the renderer-player pointer
+  at `this + 0x440`, and reads camera-related floats at offsets beginning
+  `0x61c`. Two direct `BL` call sites were found. This is consistent with
+  the intended render entry, but does not by itself prove the C++ class type,
+  return type, or full callback ABI.
+- `TessellatorBegin` at `0x0a1ed7d0` begins with a conventional frame
+  prologue and preserves incoming `w2`, `w3`, and `w4` as separate
+  values, consistent with the current five-argument candidate.
+- `TessellatorColor` at `0x0a1edd84` consumes four floating-point
+  arguments (`s0` through `s3`) and writes a packed color into the object
+  addressed by `x0`, consistent with the current four-float candidate.
+- `TessellatorVertex` at `0x0a1ee020` consumes `s0`, `s1`, and
+  `s2` and uses them in vertex-coordinate calculations, consistent with
+  the current three-float candidate.
+- `MeshHelpersRenderMeshImmediately2` at `0x0ad31764` preserves four
+  incoming arguments (`x0` through `x3`) and forwards the second argument
+  into a helper before building/rendering mesh data. This is consistent with
+  a four-argument render helper, but does not prove the pointee types or
+  ownership rules.
+
+These observations improve confidence in the *shapes* of the renderer and
+tessellator call signatures. They are not a complete ABI audit: object types,
+return contracts, material representation, thread constraints, and the
+detour library's instruction relocation behavior remain unverified. The
+disassembly windows also do not prove that every candidate is safe to hook.
+
+### Material pointer question remains open
+
+The current implementation checks the pointer stored at
+`rendererPlayer + 0x1090` but passes the address of that slot to the mesh
+helper rather than the loaded pointer value. The disassembly reviewed so far
+does not establish whether the helper expects a material object pointer, a
+pointer-to-material slot, or another wrapper. Do not change this argument
+until the callee's actual dereference pattern and the corresponding source
+contract are confirmed.
+
+**Decision:** keep all target hooks disabled and the Build ID gate closed.
+The render/tessellator candidates are better characterized, but this is not
+yet enough to approve a 1.26.71.1 runtime profile.
