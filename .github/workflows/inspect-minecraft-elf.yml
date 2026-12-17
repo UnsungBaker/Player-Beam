@@ -32,7 +32,7 @@ jobs:
           ls -lh "$RUNNER_TEMP/libminecraftpe.so"
 
       - name: Scan existing signatures in executable segments
-        run: python3 scripts/elf_pattern_scan.py "$RUNNER_TEMP/libminecraftpe.so"
+        run: python3 scripts/elf_pattern_scan.py "$RUNNER_TEMP/libminecraftpe.so" | tee "$RUNNER_TEMP/signature-scan.txt"
 
 
       - name: Disassemble aligned signature candidates
@@ -63,6 +63,23 @@ jobs:
           ActorIsPlayer 0x0f5909e0
           ActorFetchNearbyActorsSorted 0x0f5b5c50
           CANDIDATES
+          } | tee "$REPORT"
+
+      - name: Inspect ClientInstanceGetLocalPlayer candidate
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          SCAN="$RUNNER_TEMP/signature-scan.txt"
+          REPORT="$RUNNER_TEMP/local-player-disassembly.txt"
+          line="$(grep '^ClientInstanceGetLocalPlayer: UNIQUE CANDIDATE ' "$SCAN")"
+          address="$(printf '%s\\n' "$line" | sed -n 's/.*vaddr=\\(0x[0-9a-fA-F]*\\).*/\\1/p')"
+          test -n "$address"
+          start=$((address))
+          stop=$((start + 2048))
+          {
+            echo "ClientInstanceGetLocalPlayer candidate at $address"
+            echo "Static candidate only; function identity and ABI are not yet proven."
+            llvm-objdump -d --start-address="$start" --stop-address="$stop" "$BINARY"
           } | tee "$REPORT"
 
       - name: Inspect nearby-actor routine with extended window
@@ -148,6 +165,8 @@ jobs:
           name: minecraft-elf-report
           path: |
             ${{ runner.temp }}/elf-report.txt
+            ${{ runner.temp }}/signature-scan.txt
+            ${{ runner.temp }}/local-player-disassembly.txt
             ${{ runner.temp }}/disassembly-report.txt
             ${{ runner.temp }}/actor-fetch-extended.txt
             ${{ runner.temp }}/actor-fetch-helper.txt
