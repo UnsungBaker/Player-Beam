@@ -2225,3 +2225,58 @@ References:
   `src/pl/Gloss.h`, and the bundled `lib/ARM64/libGlossHook.a`.
 - Player-Beam build dependency: `FetchContent` pins preloader-android to
   `0.2.2` in `CMakeLists.txt`.
+
+
+
+## Exact hook-entry instruction classification (2026-12-17)
+
+The 4 KB target report was revisited specifically for the first instructions
+at the two current hook candidates. This is a narrow instruction classification,
+not a proof that GlossHook's trampoline is correct.
+
+Target ELF identity:
+- Build ID: `fe42af0577971740c92ff18cd32978ef4287d824`
+- SHA-256: `7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329`
+
+### RenderLevel candidate at `0x0ad69980`
+
+The first 16 bytes decode as:
+- `sub sp, sp, #0x1e0`
+- `str d14, [sp, #0x150]`
+- `stp d13, d12, [sp, #0x158]`
+- `stp d11, d10, [sp, #0x168]`
+
+These are stack/SIMD-register save instructions. None of these four
+instructions is an ADR/ADRP, literal load, direct branch, or other
+obviously PC-relative instruction. The next instructions continue saving
+SIMD and general-purpose callee-saved registers.
+
+### NormalTick candidate at `0x0a4f8d0c`
+
+The first 16 bytes decode as:
+- `str d8, [sp, #-0x70]!`
+- `stp x29, x30, [sp, #0x10]`
+- `stp x28, x27, [sp, #0x20]`
+- `stp x26, x25, [sp, #0x30]`
+
+These are also stack/register-save instructions, with no obvious
+PC-relative instruction in this initial 16-byte window.
+
+### What this narrows down—and what it does not
+
+The initial windows do not immediately expose an ADR/ADRP, literal-load, or
+branch-relocation hazard if a detour were to overwrite exactly these bytes.
+However, the patch length and alignment used by the bundled GlossHook engine
+have not been verified, and later instructions may be part of its displaced
+instruction window. The implementation of the ARM64 relocator remains hidden
+inside the prebuilt archive. In addition, the candidate identities and callback
+ABIs are still unproven (especially NormalTick, which has zero direct B/BL
+references). A clean-looking first 16 bytes cannot establish safe installation.
+
+**Decision:** record this as a reduced, not eliminated, detour risk. Do not
+approve either hook or open the 1.26.71.1 Build ID gate. Next evidence needed
+is the exact GlossHook patch/displaced-instruction length and relocator behavior,
+plus a proven call path and ABI for each hook target.
+
+No runtime source, function pointers, signature profile, hook, or Build ID
+gate were changed by this inspection.
