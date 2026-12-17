@@ -389,3 +389,55 @@ Next:
 No runtime source, hook, pointer declaration, expected Build ID, or default
 configuration was changed by this cross-check. The 1.26.71.1 profile remains
 **not approved for installation/testing**.
+
+
+## Comparison with the independent 1.26.71.1 renderer implementation (2026-12-17)
+
+A further source-level comparison was made against
+`TerserahGw/levimusic-android@e1d6ea5cf2f01ce2d30ff804e066d99a1a873660`,
+specifically `src/WorldLyrics3D.hpp`, `src/NativeProbeGuard.hpp`,
+`src/NativeCandidate26711.hpp`, and `scripts/audit_native_26711.py`.
+
+### What the comparison confirms
+
+- The independent project declares the same broad C++ function-pointer shapes
+  currently used here for tick, world render, tessellator begin/color/vertex,
+  and immediate mesh submission.
+- Its 1.26.71.1 selection path does more than compare the six shared function
+  fingerprints. It also checks renderer-coordinate, tessellator-context,
+  actor-layout and water-layout fingerprints, plus a set of constructor,
+  material lookup/map, and destructor-related fingerprints.
+- Its runtime guard refreshes `/proc/self/maps` and checks that memory ranges
+  are readable, executable, or writable before selected native accesses.
+  The guard's own comment correctly says mapped memory does not prove C++
+  object type or lifetime.
+- Its exact 1.26.71.1 path resolves the material-group global and rejects the
+  profile if the extra material/layout checks fail. It does not silently
+  treat the function-address fingerprints alone as complete ABI approval.
+
+### What this does not prove for Player-Beam
+
+The repeated C++ typedefs are corroboration of another implementation's
+assumptions, not independent proof of the actual calling convention or safe
+hook prologues. The external audit script fingerprints code and selected
+branches; it does not audit Player-Beam's detour implementation.
+
+The external source does not supply Player-Beam's
+`ActorFetchNearbyActorsSorted` binding or its returned-container ownership
+contract. Its `actorLayout` check is not a substitute for tracing this mod's
+AABB component chain, and its material checks do not prove the current
+`rendererPlayer + 0x1090` material argument is correct.
+
+### Result and next work
+
+This narrows the next investigation: compare the external renderer/tessellator
+context checks against Player-Beam's field reads, then independently establish
+the actor predicate, AABB source, nearby-actor result ownership, and material
+argument. A read-only mapped-memory guard may prevent obvious invalid reads,
+but it cannot make an incorrect offset or native type safe.
+
+No runtime code, hook, function-pointer declaration, Build ID gate, or default
+configuration was changed. The device's exact Build ID remains
+`fe42af0577971740c92ff18cd32978ef4287d824`, while Player-Beam's current
+gate still expects `c49cfa3e05869104c8915406b8865945b9d9c8a7`.
+The 1.26.71.1 profile remains **not approved for installation/testing**.
