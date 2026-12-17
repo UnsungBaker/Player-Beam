@@ -323,3 +323,69 @@ The documentation-only commit `f61b92a32843aaaa781c689ba93e3bda66709bf4` complet
 - Release publishing was skipped; the packages are available as the workflow artifact, not as a new GitHub Release.
 
 This build does not change the runtime implementation or resolve any native ABI/layout blocker. The exact 1.26.71.1 profile remains rejected by the existing Build ID gate and is not approved for installation/testing.
+
+
+## Independent exact-fingerprint cross-check (2026-12-17)
+
+A second pass inspected the pinned external 1.26.71.1 profile at
+`TerserahGw/levimusic-android@e1d6ea5cf2f01ce2d30ff804e066d99a1a873660`,
+including `src/NativeCandidate26711.hpp` and
+`scripts/audit_native_26711.py`.
+
+The external profile independently pins these same RVAs in the exact
+device-matching ELF:
+
+| Player-Beam candidate | RVA | External profile evidence |
+|---|---:|---|
+| NormalTick | `0x0a4f8d0c` | 48-byte exact fingerprint |
+| RenderLevel | `0x0ad69980` | 48-byte exact fingerprint |
+| TessellatorBegin | `0x0a1ed7d0` | 48-byte exact fingerprint |
+| TessellatorColor | `0x0a1edd84` | 48-byte exact fingerprint |
+| TessellatorVertex | `0x0a1ee020` | 48-byte exact fingerprint |
+| MeshHelpersRenderMeshImmediately2 | `0x0ad31764` | 48-byte exact fingerprint |
+
+Its audit script checks those fingerprints as part of 27 total fingerprints,
+checks selected direct branch destinations, and verifies the material-group
+global resolves to `0x141bece8`. This is stronger evidence that the six
+addresses are intentional function/code locations in the exact 1.26.71.1
+binary, rather than accidental matches from the older masked patterns.
+
+Important limitations:
+
+- The external project explicitly says its shared object layouts are verified
+  separately from relocated function entries. Its source uses assembly probes
+  to preserve native arguments for some hooks rather than relying on guessed
+  C++ prototypes. Therefore its RVA/fingerprint evidence does **not** validate
+  Player-Beam's C++ function-pointer declarations or hook ABI.
+- Its seventh binding at `0x0902bccc` is a material-group function, not
+  `ActorIsPlayer`. It provides no independent confirmation of
+  Player-Beam's `0x0f5909e0` actor-predicate candidate.
+- It does not provide Player-Beam's nearby-actor vector function at
+  `0x0f5b5c50`, nor prove that the returned allocation can be released by
+  the current `BufferGuard`.
+- Its inherited renderer offsets are not sufficient proof for Player-Beam's
+  actor AABB chain, shader-color holder, mesh-data structure, or material
+  argument.
+
+### Revised confidence and next actions
+
+The six shared code RVAs now have independent exact-fingerprint corroboration.
+This closes part of the *address identity* question, but not the ABI,
+prototypes, hook prologue safety, or object-layout questions. In particular,
+the direct-reference warning for NormalTick remains: the independent profile
+pins its code bytes, but this alone does not establish how the game dispatches
+it or whether Player-Beam's detour prototype is correct.
+
+Next:
+1. Compare the external project's audited caller/argument handling for the
+   shared render and tessellator routines, without copying unverified
+   prototypes.
+2. Resolve the actor predicate using its callers and the actual player-type
+   discriminator; do not assume the current candidate means "is player".
+3. Trace the nearby-actor result through a complete caller cleanup path and
+   establish its concrete container/destructor before using it.
+4. Verify the actor AABB component and renderer/material fields independently.
+
+No runtime source, hook, pointer declaration, expected Build ID, or default
+configuration was changed by this cross-check. The 1.26.71.1 profile remains
+**not approved for installation/testing**.
