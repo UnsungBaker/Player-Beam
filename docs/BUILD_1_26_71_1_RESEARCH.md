@@ -536,3 +536,21 @@ for in-game testing. The target runtime gate remains closed while player
 identification, actor-query ownership, hook callback/relocation safety, and
 renderer/object ABI contracts remain unproven. No runtime code or version
 gate was changed for this run.
+
+## Build pipeline confirmation (2026-12-17, workflow run #187)
+
+The Android package workflow completed successfully for commit
+`5f7b27bb668ee837e5647532977f16a84ad90024`:
+
+- Workflow: [run #187](https://github.com/UnsungBaker/Player-Beam/actions/runs/50153391891)
+- Geometry tests: passed.
+- Signature scanner tests: passed.
+- Regression check that the 1.26.71.1 runtime gate remains closed: passed.
+- Android package compilation and artifact upload: passed.
+- Artifact ID: `17163046033`, name `player-beam`, size 471,496 bytes.
+- Artifact SHA-256: `c61523978b7c2f471c280019d942cc5c0246e1809680fef77bf910117bb675af`.
+
+This is another successful build/package check only. It does not validate runtime
+function prototypes, object layouts, hook relocation, or in-game rendering.
+The 1.26.71.1 runtime profile remains unapproved and the compatibility gate
+must remain closed until those target-specific ABI questions are resolved.
