@@ -294,3 +294,21 @@ This is a newer packaged artifact than run #174 and confirms the current
 documentation commit still builds. It remains a compile/test/package result
 only: no 1.26.71.1 in-game ABI compatibility has been established, and the
 unknown-build runtime gate remains closed.
+
+
+## Package CI confirmation after latest research report (2026-12-17, workflow run #177)
+
+The package workflow for the research-report commit
+`8d568aae8f7746ae647300e9e2bf87306d043dab` completed successfully:
+[workflow run 50144427506](https://github.com/UnsungBaker/Player-Beam/actions/runs/50144427506).
+Geometry tests, signature-scanner tests, Android SDK/build-tools setup,
+package compilation, and artifact upload all passed. The uploaded
+`player-beam` artifact is ID `17157607606`, SHA-256
+`2791059010f4e30b0bebb3c476e482e3130ae62972bac6322ac40fbfc773fbb1`.
+The artifact is available until 2027-03-17.
+
+This is a successful package build, not a runtime compatibility result.
+The target-specific actor enumeration, function prototypes, container
+ownership, and renderer/object layout checks remain unresolved. The
+1.26.71.1 unknown-build gate remains closed; do not attempt an in-game test
+with this artifact yet.
