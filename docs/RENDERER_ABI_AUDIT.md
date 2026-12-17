@@ -1834,3 +1834,40 @@ CI #145 tested this documentation checkpoint at commit
 
 This confirms packaging and static checks only. It does not validate runtime
 compatibility or make the package ready for device testing.
+
+
+
+## CI #146 and target-gate recheck (2026-12-17)
+
+CI #146 tested the current branch head
+`d3dc05c9e0987643d0282e47724c4b48ad863d7d` and completed successfully.
+
+- Geometry tests: passed.
+- Signature scanner tests: passed.
+- Android SDK/build-tools setup: passed.
+- ARM package builds: passed.
+- Artifact upload: passed; release publishing was skipped.
+- Artifact ID: `17126618761`, name: `player-beam`, size 471,500 bytes.
+- Artifact SHA-256: `f02ba7335eb88f0df77bbcdf95fb9045ed91c8c6b4a8d384dd1404b72528a0dc`.
+- Workflow: https://github.com/UnsungBaker/Player-Beam/actions/runs/50077680793
+- Artifact: https://github.com/UnsungBaker/Player-Beam/actions/runs/50077680793/artifacts/17126618761
+
+The CI run confirms that the current source still compiles, its geometry and
+signature-scanner tests pass, and both Android package variants are generated.
+It does not establish that the hooks are safe on the target game binary.
+
+The active `GameSignatureScanner.h` still expects Build ID
+`c49cfa3e05869104c8915406b8865945b9d9c8a7` (1.26.70.3), while the target
+1.26.71.1 Build ID is
+`fe42af0577971740c92ff18cd32978ef4287d824`. The 1.26.71.1 renderer table
+found in the public LeviTunes source is a separate audited reference table;
+it has not been integrated into Player-Beam's runtime scanner. Its seven
+primary entries and fifteen auxiliary checks remain renderer/material
+evidence only, with no target-specific ActorIsPlayer or Level actor-list
+binding.
+
+**Decision:** do not change the expected Build ID merely to allow loading.
+Keep the fail-closed gate and do not install/device-test this package on
+1.26.71.1 until exact-target actor enumeration, player identity, container
+ownership, call prototypes, and hook relocation safety are independently
+validated.
