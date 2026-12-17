@@ -928,3 +928,43 @@ not establish compatibility with the device's 1.26.71.1 binary: the scanner
 still expects the 1.26.70.3 Build ID and therefore continues to fail closed
 on the user's target version. Artifact generation is not a recommendation
 to install or test this build on that target.
+
+
+
+## Independent 1.26.71.1 profile inheritance review (2026-12-17)
+
+Reviewed the public reference profile at
+`TerserahGw/levimusic-android`, commit
+`e1d6ea5cf2f01ce2d30ff804e066d99a1a873660`:
+
+- `src/NativeCandidate26711.hpp` declares the same target Build ID and
+  SHA-256 as the supplied device library.
+- Its six shared renderer/tick/tessellator/mesh candidate RVAs match the
+  addresses already identified in this audit. The seventh primary binding is
+  a different material-related function; it is not an `ActorIsPlayer`
+  binding.
+- The 1.26.71.1 profile imports `rendererPlayer`, `camera`,
+  `tessellator`, `rotation`, `level`, and the other object offsets from
+  `NativeCandidate26703.hpp` (the 1.26.70.3 profile). That inherited header
+  documents its layout offsets as cross-checked against a 1.26.66.1 code path,
+  rather than presenting fresh 1.26.71.1 field-access evidence for every
+  offset.
+- The 1.26.71.1 header adds fingerprints for `isGliding`, `onGround`,
+  camera basis, water/solid queries, and an `actorLayout` candidate. These
+  are useful independent code-location clues, but the header does not identify
+  the candidate at `0xf5909e0` as an is-player predicate or establish the
+  nearby-actor result's concrete C++ type and destruction contract.
+
+### Consequence for Player-Beam
+
+This reference profile strengthens confidence that the six shared RVAs are
+real code locations in the exact target binary. It does not close the
+Player-Beam-specific ABI gaps: function prototypes and hook prologues,
+player identification, actor/AABB component semantics, or nearby-actor
+container ownership. In particular, copying the inherited layout constants
+or treating `actorLayout` as proof of the current `ActorIsPlayer` candidate
+would overstate the evidence.
+
+No runtime source, Build ID gate, hook, or config default was changed. The
+1.26.71.1 profile remains blocked from installation/testing until those
+contracts are independently established.
