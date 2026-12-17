@@ -2409,3 +2409,68 @@ is unresolved. These are blockers, not reasons to guess at replacements.
 research-only target fingerprints into the active resolver until exact-build
 player identity, local-player acquisition, render/tick ABI, material handling,
 and ARM64 hook relocation are independently established.
+
+
+## Independent 1.26.71.1 tick-callback and actor-layout cross-check (2026-12-17)
+
+A focused review was made of the exact-build profile and callback path in
+`TerserahGw/levimusic-android` at commit
+`e1d6ea5cf2f01ce2d30ff804e066d99a1a873660`, specifically
+`src/NativeCandidate26711.hpp` and `src/WorldLyrics3D.hpp`.
+
+### New corroborating evidence
+
+- The independent project pins the same exact 1.26.71.1 Build ID and SHA-256
+  as the supplied device library.
+- Its 1.26.71.1 profile includes the same `NormalTick` RVA
+  `0x0a4f8d0c` and 48-byte entry fingerprint used by Player-Beam.
+- The project installs a hook at that binding with a callback shaped as
+  `tickHook(void* player)`. In that callback it treats the incoming pointer
+  as a player-like object and reads the rotation component through
+  `player + 0x240`, state-vector component through `player + 0x230`,
+  world pointer through `player + 0x1f0`, and an ECS-related pointer
+  through `player + 0x10`. It rejects unreadable or implausible pointers,
+  non-finite pose values, and unstable actor/world identity before publishing
+  a pose.
+- The exact 1.26.71.1 profile also verifies an additional actor-layout
+  fingerprint at RVA `0x0f5b2d18`, alongside renderer, tessellator,
+  water-layout, material-construction, lookup, map, and destruction checks.
+- This provides independent implementation evidence that the tick candidate
+  is being used as a player-object callback in another mod for this exact ELF,
+  and that the inherited actor component offsets are not arbitrary guesses.
+
+### Limits: local-player acquisition is not fully closed
+
+This is stronger than the previous byte-pattern-only evidence, but it is
+still not a complete call-site/dispatch proof for Player-Beam:
+
+1. The external project demonstrates a working interpretation in its own
+   code path; it does not expose the exact indirect caller or vtable slot
+   that dispatches the tick candidate.
+2. Its stable callback argument is treated as the active player pose, but the
+   inspected code does not establish whether this callback runs only for the
+   local player or for every player actor.
+3. The actor-layout fingerprint is a code fingerprint, not a complete
+   declaration of the actor's C++ type, AABB component ownership, or lifetime.
+4. It does not provide a player-only nearby-actor collection or validate the
+   current `ActorIsPlayer` candidate at `0x0f5909e0`. That candidate
+   remains rejected as a player predicate.
+5. The external project uses additional runtime checks and material ABI
+   verification. Its successful use of the tick callback does not make
+   Player-Beam's current detour backend, render ABI, material argument, or
+   mesh-buffer contract automatically safe.
+
+### Updated next step
+
+The tick candidate can now be treated as a high-priority, independently
+corroborated player-object callback candidate for further exact-target
+call-path review. Before using it as Player-Beam's local-player source, inspect
+its indirect dispatch/caller and establish whether the callback is local-only
+or actor-wide. In parallel, find a separately validated player collection
+for drawing boxes around other players. Do not revive the unverified
+`ActorIsPlayer` helper or nearby-vector release assumption.
+
+No runtime source, hook, function-pointer declaration, offset, Build ID gate,
+or configuration default was changed by this cross-check. The exact
+1.26.71.1 runtime profile remains fail-closed and is not approved for
+installation/testing.
