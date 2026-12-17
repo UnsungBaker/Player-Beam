@@ -2014,3 +2014,38 @@ ID gate was changed by this analysis.
 The companion build workflow #191 also completed successfully:
 https://github.com/UnsungBaker/Player-Beam/actions/runs/50158203001
 This confirms compilation/package checks only, not runtime compatibility.
+
+
+## Reassessment of the ActorIsPlayer candidate (2026-12-17)
+
+The wider exact-target disassembly and call-site contexts show that the
+candidate at `0x0f5909e0` should **not** be treated as a proven player
+predicate. Its earlier label, `ActorIsPlayer`, was only a working name.
+
+### What the routine actually demonstrates
+
+The routine:
+- reads the object fields at `actor + 0x10` and `actor + 0x18`;
+- follows a registry/table structure, including bucket/index calculations;
+- validates a stored handle/generation against an entry in that table; and
+- returns a boolean-like result, with false paths for failed/null/stale
+  lookups.
+
+The inspected callers apply it to objects obtained from generic actor/entity
+collections before continuing with further object-specific operations. The
+body does not show a player-type comparison or another clear player identity
+test. This is more consistent with an entity/actor-handle validity check than
+with `isPlayer`.
+
+### Implementation consequence
+
+- Do not use `0x0f5909e0` to filter player boxes.
+- Keep the player predicate unresolved until an exact-target type/identity
+  check is found.
+- A boolean return and one-argument object shape are not enough to establish
+  the semantic contract.
+- The nearby-result ownership finding above remains valid and independent;
+  it does not turn the nearby actor collection into a player-only list.
+
+No runtime source, signature, hook, or Build ID gate was changed. The
+1.26.71.1 profile remains fail-closed.
