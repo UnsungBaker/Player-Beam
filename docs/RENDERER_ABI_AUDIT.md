@@ -1235,3 +1235,61 @@ the actor identity/enumeration, nearby-result ownership, component layouts,
 renderer arguments, and detour ABI/prologue contracts are verified.
 
 No runtime source, signature, Build ID gate, hook, or config default changed.
+
+
+
+## CI rebuild #132 and independent 1.26.71.1 actor-layout cross-check (2026-12-17)
+
+Workflow run `50054466155` tested branch-head commit
+`a6698d8abcaf544a80f4598bc15ea898858713c4` and completed successfully.
+The build job reports:
+- Player-box geometry tests: passed.
+- Signature scanner tests: passed.
+- Android SDK/build-tools setup: passed.
+- ARM package build: passed.
+- Artifact upload: passed.
+- Release publishing: skipped (not a release run).
+
+Workflow: https://github.com/UnsungBaker/Player-Beam/actions/runs/50054466155
+
+Artifact:
+- ID: `17118225663`
+- Name: `player-beam`
+- Size: 471,496 bytes
+- SHA-256: `f341f8f1e024f272a8cdf091506bcb1b1d7801e05f6304d707fc1e61c9a3722b`
+
+### Pinned public profile review
+
+Reviewed
+`TerserahGw/levimusic-android@e1d6ea5cf2f01ce2d30ff804e066d99a1a873660`,
+specifically `src/NativeCandidate26711.hpp`,
+`src/NativeCandidate26703.hpp`, and `src/WorldLyrics3D.hpp`.
+
+The 1.26.71.1 profile declares the same target Build ID
+`fe42af0577971740c92ff18cd32978ef4287d824` and SHA-256
+`7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329`.
+It includes a dedicated `actorLayout` byte-pattern preflight at RVA
+`0xf5b2d18`, checked alongside renderer, material, and other bindings.
+This is useful independent evidence for that exact-build fingerprint, but
+the pattern is not labeled or used as an is-player predicate.
+
+The 1.26.71.1 profile imports shared object offsets from its 1.26.70.3
+base profile, including renderer-player, camera, tessellator, state-vector,
+rotation, and level offsets. The newer profile therefore does not
+independently establish all those object layouts for 1.26.71.1.
+
+Its tick callback is declared as `void(*)(void*)`; the callback invokes
+the original with the same argument and reads local-player state from that
+argument. This remains source-level precedent from a separate project,
+not proof of Player-Beam's target detour ABI or hook-prologue safety, and it
+does not enumerate remote players.
+
+The reference review therefore does not resolve Player-Beam's key blockers:
+the semantics of the `ActorIsPlayer` candidate, complete remote-player
+enumeration, nearby-result concrete type and ownership, or target-specific
+actor component/AABB layout.
+
+No runtime source, signature, Build ID gate, hook, or config default changed.
+Keep the 1.26.71.1 path fail-closed and disabled until those contracts are
+independently established. CI success proves compilation, existing tests,
+and artifact packaging only; it is not runtime compatibility evidence.
