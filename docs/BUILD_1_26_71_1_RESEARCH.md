@@ -312,3 +312,28 @@ The target-specific actor enumeration, function prototypes, container
 ownership, and renderer/object layout checks remain unresolved. The
 1.26.71.1 unknown-build gate remains closed; do not attempt an in-game test
 with this artifact yet.
+
+
+## Runtime source stop-check (2026-12-17)
+
+A fresh read of the current runtime source confirms the safety boundary is
+still intact and also identifies the exact legacy assumptions that block the
+target. `WorldRenderer.cpp` resolves the eight patterns from the legacy
+`GameSignatures.h`; it does not consume the target-specific research header.
+`GameSignatureScanner.h` still pins the legacy Build ID
+`c49cfa3e05869104c8915406b8865945b9d9c8a7`, so the supplied 1.26.71.1
+binary is rejected before hooks are installed.
+
+The current renderer path still assumes all of the following: the tick
+callback receives an actor that can be tested by the legacy player predicate;
+the nearby query returns a three-pointer container by value; its buffer can
+be released with `_ZdlPv`; nearby-query results can be filtered with that
+same predicate; and the actor component/AABB and renderer/tessellator object
+layouts match the older source references. The target analysis has not
+validated those contracts. These are not safe to fix by changing only the
+Build ID or swapping in the seven exact-build byte patterns.
+
+No runtime code was changed in this pass. The next implementation milestone
+is to establish a target-specific local-player source and player identity
+mechanism, then prove the target query/container ABI and object layouts before
+rewiring hooks. The current fail-closed gate is retained intentionally.
