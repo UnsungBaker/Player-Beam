@@ -22,7 +22,4 @@ inline constexpr std::string_view MeshHelpersRenderMeshImmediately2 =
 inline constexpr std::string_view MaterialGroupCommon =
     "80 8C 05 F0 00 20 33 91 A1 83 00 D1 A2 43 01 D1 E4 83 01 91 E3 03 14 AA 25 00 80 52 1E D2 46 94 F4 37 40 F9 FF 7F 06 A9 F4 06 00 B4 81 22 00 91";
 
-inline constexpr std::string_view LevelGetRuntimeActorListCrossVersionCandidate =
-    "? ? ? F9 ? ? ? ? ? ? ? F9 ? ? ? B4 ? ? ? 39 ? ? ? 36 ? ? ? F9 C0 03 5F D6 ? ? ? ? ? ? ? 52 ? ? ? F9 ? ? ? 72 ? ? ? B9 ? ? ? F9";
-
 } // namespace player_beam::game_signatures::bedrock_1_26_71_1
