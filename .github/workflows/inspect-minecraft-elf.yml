@@ -94,15 +94,29 @@ jobs:
           } | tee "$RUNNER_TEMP/target-profile-binding7.txt"
 
       - name: Inspect ClientInstanceGetLocalPlayer candidate
+        if: always()
         run: |
           set -euo pipefail
           BINARY="$RUNNER_TEMP/libminecraftpe.so"
           SCAN="$RUNNER_TEMP/signature-scan.txt"
           REPORT="$RUNNER_TEMP/local-player-disassembly.txt"
-          line="$(grep -F 'ClientInstanceGetLocalPlayer: UNIQUE CANDIDATE' "$SCAN")"
+          if [ ! -s "$SCAN" ]; then
+            echo "Signature scan report is unavailable; no local-player candidate can be inspected." | tee "$REPORT"
+            exit 0
+          fi
+          matches="$(grep -F 'ClientInstanceGetLocalPlayer: UNIQUE CANDIDATE' "$SCAN" || true)"
+          if [ "$(printf '%s\\n' "$matches" | grep -c . || true)" -ne 1 ]; then
+            echo "ClientInstanceGetLocalPlayer is not a unique candidate; disassembly skipped." | tee "$REPORT"
+            grep -F 'ClientInstanceGetLocalPlayer:' "$SCAN" | tee -a "$REPORT" || true
+            exit 0
+          fi
+          line="$matches"
           address="${line##*vaddr=}"
           address="${address%%,*}"
-          test -n "$address"
+          if ! [[ "$address" =~ ^0x[0-9a-fA-F]+$ ]]; then
+            echo "Candidate address could not be parsed: $address" | tee "$REPORT"
+            exit 0
+          fi
           start=$((address))
           stop=$((start + 2048))
           {
