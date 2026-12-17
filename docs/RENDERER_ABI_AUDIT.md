@@ -2550,3 +2550,66 @@ registry it checks. Therefore:
 No runtime source, hook, signature, offset, Build ID gate, or configuration
 default was changed by this source comparison. The 1.26.71.1 profile remains
 fail-closed.
+
+
+## BedrockTools source comparison: local-player event, actor predicate, and AABB chain (2026-12-17)
+
+A second independent source comparison was made against
+`QYCottage/BedrockTools` at commit
+`4e44324d215987e1bef5cbe249151c844b678d1d`. Its README describes a native
+Android/LeviLauncher mod, and its Hitbox module is structurally close to the
+original Player-Beam design.
+
+Relevant source observations:
+
+- `LocalPlayerTickEvent` explicitly carries an `sdk::Player* player`.
+  The Hitbox module subscribes to this event, stores the callback pointer as
+  its local-player pointer, and reads the state-vector component at actor
+  offset `0x230`. This is a useful independent design precedent for
+  acquiring the local player from a local-player tick event rather than
+  guessing a ClientInstance accessor.
+- The same Hitbox module calls the nearby query with
+  `kMobActorType = 0x100`, then applies `ActorIsPlayer` to each returned
+  actor to distinguish players from non-player entities.
+- The BedrockTools wildcard definition for `ActorIsPlayer` is textually
+  identical to Player-Beam's legacy wildcard signature. Its call sites use
+  the function as a player predicate in hitbox filtering, attack-target
+  validation, and tablist filtering.
+- Its actor offsets define the state-vector component at `+0x230`, rotation
+  component at `+0x240`, and level at `+0x1F0`. Its AABB accessor reads the
+  AABB component pointer from `actor + 0x230 + 8`, then reads the AABB
+  payload at offset zero inside that component. This matches the pointer
+  chain currently assumed by Player-Beam's `readActorAabb`.
+- Its nearby-actor wrapper uses 16-byte entries and a three-pointer result
+  object, and releases the returned allocation through `_ZdlPv`.
+
+### What this changes
+
+Together with the exact-target caller cleanup evidence recorded above, this
+makes the current nearby-query representation and release path substantially
+better supported. The `0x100` argument is consistently used as the mob/actor
+query category; it is not a player-only selector. The intended filtering
+shape is therefore: enumerate nearby actors, exclude the local actor, then
+apply a validated player predicate.
+
+The same-signature call sites also mean the `ActorIsPlayer` candidate should
+not be dismissed merely because its implementation performs a registry/table
+lookup. That lookup may be how the engine identifies player-backed actors.
+Its exact-target semantics remain unapproved because the BedrockTools source
+does not establish the exact version of its binary profile, and its wildcard
+signature includes a uniqueness suffix beyond the candidate's return. The
+target's own callers and key comparison still need to be inspected.
+
+The local-player path is now a more focused question: the independent
+1.26.71.1 implementation hooks the exact same tick RVA and treats its
+callback argument as a player object, while BedrockTools exposes that
+concept through an explicit `LocalPlayerTickEvent`. This is strong
+cross-project corroboration, but Player-Beam must still prove the target
+callback dispatch and whether it is strictly local-player-only before
+publishing that pointer.
+
+The AABB pointer chain is also strongly corroborated across source projects,
+but exact-target payload layout/lifetime still needs a direct target check.
+No runtime code, function pointer, signature, offset, Build ID gate, or
+configuration default was changed. The 1.26.71.1 runtime profile remains
+fail-closed.
