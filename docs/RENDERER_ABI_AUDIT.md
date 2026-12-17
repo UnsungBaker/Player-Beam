@@ -1544,3 +1544,18 @@ No runtime source, signature, Build ID gate, hook, or config default
 was changed. Keep the 1.26.71.1 runtime path fail-closed and disabled
 until target-specific actor identity, nearby-result ownership, and
 renderer/hook ABI contracts are independently established.
+
+
+## CI #138 and current renderer source re-review (2026-12-17)
+
+- Commit: `b4b393a7050b481aae087aa6b39a77f710943f8b`.
+- Workflow run: [CI #138](https://github.com/UnsungBaker/Player-Beam/actions/runs/50062588676), completed successfully.
+- Geometry tests, signature-scanner tests, Android SDK/build-tools setup, ARM package builds, and artifact upload all passed. Release publishing was skipped.
+- Artifact: [player-beam](https://github.com/UnsungBaker/Player-Beam/actions/runs/50062588676/artifacts/17121193901), 471,452 bytes, SHA-256 `6aa21a80b8b7e44a61510dad40d550cb40a38a19150149abbf19f628d7653446`, expires 2027-03-17.
+- This CI run validates compilation, unit tests, and packaging only. It does not execute the mod in Minecraft or validate native ABI assumptions.
+
+A fresh source review of `src/mod/WorldRenderer.cpp`, `src/mod/GameSignatures.h`, and `src/mod/MyMod.cpp` confirms the runtime gate is still intentionally pinned to Build ID `c49cfa3e05869104c8915406b8865945b9d9c8a7`. The 1.26.71.1 device Build ID `fe42af0577971740c92ff18cd32978ef4287d824` is still rejected before hooks are installed.
+
+The renderer still depends on unresolved target-specific contracts: the `NormalTick` callback argument, `ActorIsPlayer` identity/prototype, nearby-actor vector return and allocator ownership, actor state/AABB component slots, and renderer/tessellator/material/shader-color/mesh layouts. The current source declares these assumptions explicitly in native function-pointer types and constants, but the successful build does not prove them.
+
+**Decision:** no runtime code or Build ID gate was changed. Do not install hooks or ask the user to test this build on 1.26.71.1 until the exact binary contracts are verified.
