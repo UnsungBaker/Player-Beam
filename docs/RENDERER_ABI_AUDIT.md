@@ -1692,3 +1692,41 @@ Do not replace the current implementation or enable hooks based on this
 source comparison alone.
 
 No runtime code, signature, Build ID gate, hook, or config default changed.
+
+
+## CI #142 and world-enumeration audit checkpoint (2026-12-17)
+
+Workflow run `50068500934` tested commit
+`3c0a79beb1f5c3798e6a670db3cfc678fd59e28c` and completed successfully.
+
+- Geometry tests: passed.
+- Signature scanner tests: passed.
+- Android SDK/build-tools setup: passed.
+- ARM package builds: passed.
+- Artifact upload: passed; release publishing was skipped.
+- Artifact ID: `17123512084`, name `player-beam`, 471,451 bytes.
+- SHA-256: `184bf6072ea9ca0adb01a1e4e95c347d7dc43d91b4ad981cd01502dd1eb24fee`.
+- Expires: 2027-03-17.
+- Workflow: https://github.com/UnsungBaker/Player-Beam/actions/runs/50068500934
+- Artifact: https://github.com/UnsungBaker/Player-Beam/actions/runs/50068500934/artifacts/17123512084
+
+This confirms the CI test suite and package generation for the research checkpoint.
+It does not prove that the native hooks or data layouts are compatible with
+Minecraft 1.26.71.1.
+
+### Exact target binary provenance rechecked
+
+The repository's `binary-test2` release contains the supplied
+`libminecraftpe.so` asset (340,430,632 bytes) with SHA-256
+`7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329`,
+matching the target binary hash recorded earlier. The release metadata
+therefore confirms that the exact target binary asset is present in the
+repository. The current GitHub file connector returns text resources only
+and cannot provide this binary asset for local disassembly in this session;
+no new target disassembly or ABI conclusion is claimed here.
+
+**Decision:** keep the 1.26.71.1 Build ID gate fail-closed. The
+`LevelGetRuntimeActorList` route remains a research candidate, not an
+implementation change. Exact target ABI, vector ownership, player predicate,
+renderer/tessellator contracts, and hook relocation safety remain open.
+Do not install or device-test this package with runtime hooks enabled yet.
