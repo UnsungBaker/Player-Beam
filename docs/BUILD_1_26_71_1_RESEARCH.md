@@ -455,3 +455,42 @@ This confirms the latest branch head still passes the automated checks and
 produces a package. It does not validate the target 1.26.71.1 runtime ABI;
 the unknown-build gate remains closed and the artifact is not approved for
 in-game testing.
+
+
+
+## Package CI confirmation after research-log update (2026-12-17, workflow run #185)
+
+The package workflow for commit
+`c91ba3fa5fb55927c2f5a17a0f2178a2d0848318` completed successfully:
+[workflow run 50151750164](https://github.com/UnsungBaker/Player-Beam/actions/runs/50151750164).
+Geometry tests, signature scanner tests, the regression check that the
+1.26.71.1 runtime gate remains closed, Android build setup, package compilation,
+and artifact upload all passed.
+
+The uploaded `player-beam` artifact is ID `17160837694`, size 471,498 bytes,
+SHA-256
+`cedf55b318376ab1c234645d4f82d11f2fd545a8c28591b826ceb7f660768f76`.
+This confirms the branch still compiles and packages with the safety gate
+intact. It does not validate runtime hooks or make the artifact suitable for
+in-game testing on 1.26.71.1.
+
+## Source audit after workflow run #185
+
+A fresh review of `src/mod/WorldRenderer.cpp` confirms that the runtime still
+resolves the legacy eight-pattern set and requires the old Build ID
+`c49cfa3e05869104c8915406b8865945b9d9c8a7`. The target-specific 1.26.71.1
+fingerprints remain separate research data and are not wired into hook setup.
+
+The review also reconfirms unresolved target assumptions in the renderer:
+the nearby-actor result is declared as a three-pointer container and manually
+released through `_ZdlPv`; the candidate player predicate is called as a
+boolean actor test; the tick detour assumes a one-pointer callback; and the
+AABB, material, shader-color, tessellator, and mesh layouts are consumed using
+fixed offsets/prototypes. None of these contracts has yet been established
+end-to-end for the exact target ELF. In particular, the material slot is
+checked for a non-null pointer but the address of the slot, rather than the
+loaded pointer value, is passed onward; this remains an audit question, not a
+confirmed bug or a safe change without the callee ABI.
+
+No runtime code was changed in this pass. The unknown-build gate remains
+closed, and the package must not be treated as ready for device testing.
