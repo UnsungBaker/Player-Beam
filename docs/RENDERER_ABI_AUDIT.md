@@ -1466,3 +1466,30 @@ with hooks enabled on 1.26.71.1.
    requirements.
 4. Only then add an exact 1.26.71.1 profile with independent fingerprints
    and enable a runtime test path.
+
+
+## AABB component-chain cross-check (2026-12-17)
+
+Re-inspected the pinned BedrockTools reference implementation at
+`QYCottage/BedrockTools@4e44324d215987e1bef5cbe249151c844b678d1d`:
+- `Actor::mStateVectorComponent = 0x230`.
+- `BuiltInActorComponents::mAABBShapeComponent = 8`.
+- `AABBShapeComponent::mAABB = 0`.
+- Its `Actor::bounds()` and hitbox module read the component pointer at
+  `actor + 0x230 + 8`, then read the AABB at component plus zero.
+- Its hitbox callback records the tick-hook argument as the local player;
+  its higher-level event is explicitly named `LocalPlayerTickEvent`.
+
+This cross-check means the current Player-Beam chain
+`actor + 0x230` (built-in component base plausibility check), then
+`actor + 0x238` (AABB component pointer), then AABB bytes at offset zero,
+is consistent with this pinned source reference. The apparently unused
+`componentBase` check is redundant but is not evidence of a wrong AABB
+offset. No code change is justified from this comparison alone.
+
+The same limitation remains: BedrockTools is a source-reference baseline,
+not a proof that all these offsets and callback semantics are unchanged in
+the exact 1.26.71.1 binary. The external 1.26.71.1 profile's inherited
+layout fields do not independently prove this complete component chain.
+Keep the exact-build runtime gate closed pending target-specific data-flow
+confirmation.
