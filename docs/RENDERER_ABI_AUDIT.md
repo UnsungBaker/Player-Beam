@@ -739,3 +739,49 @@ Next work: obtain and inspect the exact target ELF, trace the candidate
 functions' callers and register/data flow, identify the real player
 enumeration source, and establish the vector's exact destruction contract
 before creating a dedicated 1.26.71.1 profile.
+
+
+## Additional BedrockTools source-contract cross-check (2026-12-17)
+
+Reviewed the pinned BedrockTools revision
+`4e44324d215987e1bef5cbe249151c844b678d1d` more deeply, including
+`src/core/GameHooks.cpp`, `src/modules/visual/hitbox.cpp`,
+`src/modules/hud/tablist.cpp`, and the nearby-actor wrapper.
+
+This narrows several source-level questions:
+
+- `GameHooks.cpp` declares `NormalTickFn = void(*)(void*)`; its
+  `tickDetour(void* actor)` calls the original and publishes a
+  `LocalPlayerTickEvent` containing that same pointer. This is a direct
+  precedent for the Player-Beam tick callback shape and intended local-player
+  use, rather than merely a matching function fingerprint.
+- `ActorIsPlayer` is declared as `bool(*)(void*)` and used consistently
+  in the tablist, hitbox, and skin-stealer modules. This supports the
+  predicate's source-level meaning and calling convention in that reference
+  project.
+- `NearbyActors.hpp` defines a three-pointer native vector and a
+  16-byte `{Actor*, float distanceSquared}` entry. The wrapper disables
+  copying, exposes a span over `[begin,end)`, and its destructor releases
+  `begin` through the function resolved from `_ZdlPv`. The hitbox module
+  scopes this wrapper around its iteration, so the allocation is released
+  once after use in that implementation.
+
+These references make the current Player-Beam typedefs and vector model
+plausible and internally consistent with BedrockTools; they are stronger
+than the earlier fingerprint-only evidence. They still do not prove that
+the same function bodies, object contracts, or allocator behavior are
+unchanged in the user's exact 1.26.71.1 binary. The reference revision is
+not a target-specific 1.26.71.1 audit, and Player-Beam's own hooks still
+need their target call sites/prologues and lifetime behavior checked before
+activation. In particular, do not update the Build ID gate or enable hooks
+based on this cross-reference alone.
+
+Pinned references:
+- `https://github.com/QYCottage/BedrockTools/blob/4e44324d215987e1bef5cbe249151c844b678d1d/src/core/GameHooks.cpp`
+- `https://github.com/QYCottage/BedrockTools/blob/4e44324d215987e1bef5cbe249151c844b678d1d/src/modules/visual/hitbox.cpp`
+- `https://github.com/QYCottage/BedrockTools/blob/4e44324d215987e1bef5cbe249151c844b678d1d/src/modules/hud/tablist.cpp`
+- `https://github.com/QYCottage/BedrockTools/blob/4e44324d215987e1bef5cbe249151c844b678d1d/src/sdk/world/NearbyActors.hpp`
+- `https://github.com/QYCottage/BedrockTools/blob/4e44324d215987e1bef5cbe249151c844b678d1d/src/sdk/world/NearbyActors.cpp`
+
+No runtime code, signatures, Build ID gate, or default configuration
+was changed by this source-contract cross-check.
