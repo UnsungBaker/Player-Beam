@@ -2381,3 +2381,31 @@ as a mechanical follow-up. The target still lacks a proven local-player
 source and player predicate, and the render/tick callback ABI and material
 argument contract remain unresolved. No runtime code or compatibility gate
 was changed by this check.
+
+
+## Follow-up source-safety pass (2026-12-17)
+
+The active renderer source was re-read after the target-profile wiring audit.
+The 1.26.71.1 profile is still not included by `WorldRenderer.cpp`, and the
+legacy Build ID guard still runs before signature resolution or hook install.
+No target hook is reachable through the current startup path.
+
+A small source-level hardening change was made in
+`src/mod/GameSignatures_1_26_71_1.h`: the historical
+`MaterialGroupCommon` byte pattern now carries an explicit warning that its
+unique match at `0x0902bccc` is inside an existing caller immediately after
+an indirect call, not a function entry. It must not be called or used as a
+validated material API. This is a comment-only change; the byte pattern and
+runtime behavior are unchanged.
+
+The pass also rechecked the remaining unproven assumptions in
+`WorldRenderer.cpp`: the nearby query's third argument (`0x100`) has not been
+shown to mean a player-only category; `ActorIsPlayer` must not be treated as
+a player predicate for the exact target; the tick hook's actor argument is
+not yet proven to be the local player; and the material slot/address contract
+is unresolved. These are blockers, not reasons to guess at replacements.
+
+**Decision:** keep the target runtime disabled. Do not substitute the
+research-only target fingerprints into the active resolver until exact-build
+player identity, local-player acquisition, render/tick ABI, material handling,
+and ARM64 hook relocation are independently established.
