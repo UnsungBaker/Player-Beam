@@ -2320,3 +2320,35 @@ target callback ABIs are independently established.
 
 No runtime source, signature, function pointer, hook, or Build ID gate was
 changed by this source cross-check.
+
+
+
+## Rejection of the MaterialGroupCommon candidate address (2026-12-17)
+
+A closer control-flow inspection of the exact-target report's seventh primary
+binding candidate at `0x0902bccc` finds that this address is **not established
+as a function entry**:
+
+- The preceding instructions at `0x0902bc4c` are already executing within an
+  established stack frame: they use callee-saved registers such as `x19`,
+  `x20`, and `x29`, access locals through `sp`/`x29`, and perform object
+  cleanup and virtual dispatch.
+- At `0x0902bcbc` the existing block loads a vtable entry and invokes it with
+  `blr x9`. The candidate address `0x0902bccc` is simply the instruction
+  immediately after that indirect call, beginning with an `adrp` that
+  continues the same caller's work.
+- There is no new function prologue or independent entry setup at
+  `0x0902bccc`; the code continues using the caller's live frame and values.
+
+Therefore the unique byte-pattern match at `0x0902bccc` is a location inside
+an existing function/block, not evidence of a callable `MaterialGroupCommon`
+routine. Do not bind or call this address as a function, and do not use its
+signature as a validated renderer/material API. The profile label was only a
+candidate label; this control-flow evidence rejects the function-entry
+interpretation.
+
+This does not identify the correct material function or resolve the
+`rendererPlayer + 0x1090` argument question. Continue tracing the actual
+callee contract from the renderer's material access/call sites. No runtime
+source, signature, hook, or Build ID gate was changed. The 1.26.71.1 runtime
+profile remains fail-closed.
