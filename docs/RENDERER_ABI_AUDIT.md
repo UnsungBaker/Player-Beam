@@ -2176,3 +2176,52 @@ contract are confirmed.
 **Decision:** keep all target hooks disabled and the Build ID gate closed.
 The render/tessellator candidates are better characterized, but this is not
 yet enough to approve a 1.26.71.1 runtime profile.
+
+
+
+## Detour backend source review (2026-12-17)
+
+The current build obtains `pl::memory::hook` from LiteLDev/preloader-android
+tag `0.2.2`. The public wrapper implementation in
+`src/pl/memory/Hook.cpp` delegates first-time inline-hook installation to
+`GlossHook` from the preloader's bundled ARM64 static library
+`lib/ARM64/libGlossHook.a`. It stores the returned original/trampoline
+function pointer and uses `GlossHookDelete` during unhook.
+
+The public `src/pl/Gloss.h` API describes `GlossHook` as an inline hook at
+the function head. It documents ARM64 absolute jump encodings, the use of
+register x18 for the jump sequence, and APIs to inspect fixed/backed-up
+instructions. However, the actual ARM64 hook engine is shipped as a prebuilt
+static archive; the inspected public source does not expose its instruction
+decoder/relocator implementation or a guarantee that every PC-relative
+instruction class is relocated correctly.
+
+### Consequence for Player-Beam
+
+- Calling `pl::memory::hook` does create a trampoline through GlossHook, but
+  that fact alone is not proof that the first instructions at either target
+  entry can be relocated safely.
+- The target's `RenderLevel` and `NormalTick` entry windows still need
+  instruction-by-instruction classification, including ADR/ADRP, literal
+  loads, conditional/unconditional branches, and instructions whose semantics
+  depend on the original PC.
+- The detour must also preserve the target callback's complete ABI, including
+  general-purpose and SIMD argument registers, stack alignment, and any
+  hidden arguments. The current source typedefs are not independently proven.
+- The hook wrapper's successful return code would only mean that GlossHook
+  accepted and installed the patch; it would not establish semantic ABI
+  correctness or absence of runtime crashes.
+
+**Decision:** do not approve either target hook based on the wrapper API alone.
+Keep the 1.26.71.1 Build ID gate closed. A safe next step is to inspect the
+exact target entry instructions and, if possible, obtain the matching GlossHook
+implementation/source or a documented relocation test suite before considering
+a runtime hook experiment. No runtime source, signature, or gate was changed
+by this review.
+
+References:
+- LiteLDev/preloader-android tag 0.2.2:
+  `include/pl/memory/Hook.hpp`, `src/pl/memory/Hook.cpp`,
+  `src/pl/Gloss.h`, and the bundled `lib/ARM64/libGlossHook.a`.
+- Player-Beam build dependency: `FetchContent` pins preloader-android to
+  `0.2.2` in `CMakeLists.txt`.
