@@ -2049,3 +2049,31 @@ with `isPlayer`.
 
 No runtime source, signature, hook, or Build ID gate was changed. The
 1.26.71.1 profile remains fail-closed.
+
+
+## Local-player signature candidate boundary review (2026-12-17)
+
+The target scan reports the legacy `ClientInstanceGetLocalPlayer` byte pattern
+as a unique match at `0x090d801c`. The corresponding 2 KB disassembly does
+not establish that this is a local-player accessor:
+
+- The matched bytes begin with a stack-frame setup and execute calls through
+  helper addresses; the visible body does not clearly return a player object
+  or perform an identifiable ClientInstance-to-local-player lookup.
+- A separate function-like prologue begins at `0x090d8094`, only 0x78 bytes
+  after the candidate. The 128-byte signature therefore spans beyond the
+  first visible return and into subsequent code, so uniqueness of the byte
+  match is not evidence that the full signature identifies one function.
+- The disassembler's nearest symbol label is unrelated and cannot be used as
+  proof of identity in this stripped binary.
+
+Conclusion: `0x090d801c` is an unvalidated byte-pattern location, not an
+approved `ClientInstanceGetLocalPlayer` binding. Do not call it or use it to
+obtain the local player. The existing tick candidate also remains unapproved:
+its zero direct B/BL references and indirect-dispatch possibility have not
+been resolved. The mod still has no proven safe local-player source or
+player-only enumeration path for this target.
+
+No runtime source, function pointer, signature profile, hook, or Build ID gate
+was changed. This review is documentation-only; keep the 1.26.71.1 runtime gate
+closed and do not install/test the renderer hooks.
