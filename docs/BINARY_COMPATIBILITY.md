@@ -80,3 +80,25 @@ the function identities, signatures, ABI, object layouts, offsets, and memory
 ownership have been validated. The geometry unit test only checks the intended
 1.2-block box dimensions; it does not test interaction with Minecraft memory
 or the renderer.
+## Aligned candidate addresses (2026-12-16)
+
+The updated scanner workflow completed successfully for the device-matching
+binary. All eight patterns have one byte match and that match is 4-byte aligned:
+
+| Pattern | Candidate virtual address |
+|---|---:|
+| RenderLevel | `0x0ad69980` |
+| NormalTick | `0x0a4f8d0c` |
+| TessellatorBegin | `0x0a1ed7d0` |
+| TessellatorColor | `0x0a1edd84` |
+| TessellatorVertex | `0x0a1ee020` |
+| MeshHelpersRenderMeshImmediately2 | `0x0ad31764` |
+| ActorIsPlayer | `0x0f5909e0` |
+| ActorFetchNearbyActorsSorted | `0x0f5b5c50` |
+
+These are ELF virtual addresses reported by a byte-pattern scan, not validated
+function entry points. In particular, the signatures were sourced from a
+1.26.70 reference and the target is the 1.26.71.1 device binary. Address
+alignment and uniqueness do not prove semantic identity or ABI compatibility.
+Do not use these addresses as hook targets until disassembly and function
+prototypes have been independently verified.
