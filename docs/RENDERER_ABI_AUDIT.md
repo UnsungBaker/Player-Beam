@@ -441,3 +441,39 @@ configuration was changed. The device's exact Build ID remains
 `fe42af0577971740c92ff18cd32978ef4287d824`, while Player-Beam's current
 gate still expects `c49cfa3e05869104c8915406b8865945b9d9c8a7`.
 The 1.26.71.1 profile remains **not approved for installation/testing**.
+
+
+## Corrected Build ID lineage for the device binary (2026-12-17)
+
+A final comparison of the independent project's two version profiles resolves
+the apparent Build ID discrepancy:
+
+- `NativeCandidate26703.hpp` identifies Build ID
+  `c49cfa3e05869104c8915406b8865945b9d9c8a7` as its **1.26.70.3** profile.
+- `NativeCandidate26711.hpp` identifies Build ID
+  `fe42af0577971740c92ff18cd32978ef4287d824` as its **1.26.71.1** profile.
+- The latter is an exact match for the device library identity recorded in
+  `docs/BINARY_COMPATIBILITY.md`. Its audit script checks the expected ELF
+  identity, 27 fingerprint entries, selected branch targets, and the
+  material-group global.
+- The 1.26.71.1 profile inherits some renderer layout constants from the
+  earlier layout namespace (including renderer-player, camera, and
+  tessellator offsets). This is useful corroboration for those specific
+  offsets, but is not a substitute for checking each access and object
+  lifetime in Player-Beam.
+
+This means Player-Beam's current `kExpectedGameBuildId` is stale for the
+recorded 1.26.71.1 device binary: it still names the independent project's
+1.26.70.3 profile. **Do not fix this by changing only the string.** The
+current implementation also lacks the full 1.26.71.1 profile checks and still
+has unresolved native contracts for actor identification, AABB access,
+nearby-actor result ownership, material selection, shader-color state, and
+detour ABI.
+
+The safe next implementation step is to build a dedicated 1.26.71.1 profile
+gate that requires the exact Build ID plus the relevant independent
+fingerprints/layout checks, while keeping rendering hooks disabled until the
+remaining Player-Beam-specific contracts are established. The old profile
+must not be treated as a fallback for the 1.26.71.1 binary.
+
+No runtime code or gate was changed in this documentation update.
