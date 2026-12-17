@@ -1906,3 +1906,33 @@ do not relax the current fail-closed gate, and do not ask for device testing.
 The exact target ELF is still needed for direct call-site/prototype and
 prologue analysis; a separately validated player enumeration/predicate is
 still required for the all-player feature.
+
+
+## External IDA database release located (2026-12-17)
+
+Correction to the binary-retrieval investigation: the user pointed to
+`1503Dev/minecraft-ida-database` release `1.26.70.3`. The release exists
+and contains `1.26.70.3_arm64.so.i64` (918,167,422 bytes), an IDA database,
+not a raw `libminecraftpe.so`. The release metadata identifies its source
+binary SHA-256 as
+`4058988bd6af48371201d46ef54795a495f44d33b9bc87a00223654f89072c26`.
+The database's own SHA-256 is
+`9eaab5573feda403ed5cf6df3c8a299f2607cd21fe05607a2dc2f8ffae99bcf6`.
+The repository README says release .i64 databases generally require IDA 9.1+
+(minimum 9.0; maximum analyzed version 9.3).
+
+This is a useful reverse-engineering reference for the nearby 1.26.70.3 build,
+but it is not the user's 1.26.71.1 binary. The source SHA-256 does not match
+the user's target binary SHA-256
+`7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329`.
+The public releases API currently lists 1.26.70.3 as the newest 1.26 Android
+IDA database release; no 1.26.71.1 release was listed in the inspected set.
+The .i64 is also a large proprietary IDA database and is not directly
+inspectable as ELF by the existing source/CI workflow. Do not treat its
+addresses or analysis as exact-build proof for 1.26.71.1.
+
+Next useful comparison, if the IDA database can be opened in a compatible IDA
+installation, is to extract symbol/function names and semantic anchors for
+actor enumeration, player predicates, renderer calls, and hook prologues in
+1.26.70.3, then independently re-identify them in the exact 1.26.71.1 ELF.
+No runtime signatures or offsets are changed by this finding.
