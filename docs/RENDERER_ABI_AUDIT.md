@@ -2280,3 +2280,43 @@ plus a proven call path and ABI for each hook target.
 
 No runtime source, function pointers, signature profile, hook, or Build ID
 gate were changed by this inspection.
+
+
+## GlossHook public contract cross-check (2026-12-17)
+
+A direct read of the pinned preloader-android 0.2.2 sources confirms:
+
+- pl::memory::hook calls GlossInit(true) once, then invokes GlossHook for the
+  first hook at a target. The returned old_func is stored as the original or
+  trampoline pointer. Additional hooks on the same target are chained by
+  replacing the previous callback's next-function pointer.
+- GlossHook is documented as an inline hook at the function head. Its API
+  notes that a relative B patch may be selected when the function is too
+  small for the normal jump encoding, and that trampoline placement can fail
+  when suitable nearby space is unavailable.
+- The public API exposes instruction-inspection helpers and a hook handle,
+  but the inspected wrapper/API source does not specify the exact number of
+  displaced bytes for the normal ARM64 path or document the complete set of
+  relocated PC-relative instruction forms.
+- The actual ARM64 implementation is supplied as the prebuilt
+  lib/ARM64/libGlossHook.a; the source wrapper does not reveal its decoder
+  or relocation algorithm.
+
+This confirms that the backend is a function-head inline detour with a
+trampoline, but it still does not establish the displaced instruction count
+or relocator correctness for the exact target prologues. The first 16 bytes
+classified above remain only a partial check; do not infer that GlossHook
+overwrites exactly 16 bytes.
+
+The hook-chain implementation also means the returned callback pointer is
+the next function in the chain, not necessarily the pristine original if
+another hook already exists on the same target. Player-Beam currently assumes
+the callback pointer is safe to call as its continuation; that assumption
+must be revisited if other mods hook either same function.
+
+**Decision:** no target hook is approved. Keep the 1.26.71.1 Build ID gate
+closed until the ARM64 archive's displaced-instruction behavior and the
+target callback ABIs are independently established.
+
+No runtime source, signature, function pointer, hook, or Build ID gate was
+changed by this source cross-check.
