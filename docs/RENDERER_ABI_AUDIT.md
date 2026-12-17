@@ -1121,3 +1121,71 @@ No runtime code, signatures, Build ID gate, hook, or config default changed.
 The 1.26.71.1 profile remains blocked until player identification,
 container ownership, component layouts, and hook ABI/prologue checks are
 independently established.
+
+
+## CI rebuild #130 and tick-argument strategy comparison (2026-12-17)
+
+Workflow run `50051585513` tested the current branch-head commit
+`05f65e61c39c760140e9cea2da9e344798d8f92c` and completed successfully.
+The build job reports:
+- Player-box geometry tests: passed.
+- Signature scanner tests: passed.
+- Android SDK/build-tools setup: passed.
+- ARM package build: passed.
+- Artifact upload: passed.
+- Release publishing: skipped (not a release run).
+
+Workflow: https://github.com/UnsungBaker/Player-Beam/actions/runs/50051585513
+
+This confirms source compilation, the existing automated tests, and package
+generation. It does not establish runtime compatibility with the target
+1.26.71.1 binary.
+
+### Recheck of the independent tick-hook reference
+
+At pinned commit
+`TerserahGw/levimusic-android@e1d6ea5cf2f01ce2d30ff804e066d99a1a873660`,
+`src/WorldLyrics3D.hpp` declares a `TickFn = void(*)(void*)` and a
+`tickHook(void* player)` that calls the original function with the same
+argument, then reads player-related state from that argument. Its 1.26.71.1
+profile selects the same tick candidate RVA already recorded in this audit.
+
+This is additional source-level precedent for a one-pointer tick callback and
+for treating that callback argument as a local-player candidate in that
+separate project. It is not proof of Player-Beam's exact detour ABI, hook
+relocatability, or player identity semantics in the target binary. It also
+does not solve Player-Beam's requirement to draw boxes around *other* players:
+the reference tick path observes the callback argument and does not establish
+a complete nearby-player enumeration contract.
+
+The same reference performs separate exact-build checks for its
+`actorLayout`, renderer, tessellator, material, and deletion bindings before
+enabling its renderer path. That strengthens the case for independent
+preflight checks, but does not validate Player-Beam's current
+`ActorIsPlayer` candidate or its nearby-actor result ownership.
+
+### Current implementation risks confirmed by source review
+
+The active `WorldRenderer.cpp` still:
+- calls the nearby-actor candidate and interprets its return as a
+  three-pointer vector of `{actor, distanceSquared}` entries;
+- filters entries through the unverified `ActorIsPlayer` candidate;
+- releases the returned buffer through the resolved `_ZdlPv` symbol;
+- reads actor state/AABB data using the currently unverified component chain;
+- installs tick and render hooks using function-pointer prototypes that have
+  not yet been independently proven against the exact target call sites.
+
+No runtime source, signature, Build ID gate, hook, or config default changed.
+The 1.26.71.1 profile remains fail-closed and is not ready for installation or
+device testing.
+
+### Next checks
+
+1. Trace the nearby-actor function's exact target caller and identify the
+   concrete result layout and ownership/destructor path.
+2. Resolve the target-specific player predicate or another complete
+   multiplayer actor enumeration path.
+3. Validate actor state/AABB component access and renderer/tessellator
+   arguments against exact target call sites.
+4. Inspect hook prologues and detour relocation requirements before enabling
+   any 1.26.71.1 runtime hook.
