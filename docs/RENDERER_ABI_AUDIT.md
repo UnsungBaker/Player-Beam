@@ -553,3 +553,21 @@ packages for both ABIs. It does **not** validate the unresolved native runtime
 contracts, and the commit changed documentation only. In particular, the
 1.26.71.1 Build ID gate and actor identification remain unresolved; the
 artifact is not approved for installation/testing on the recorded device.
+
+
+## CI result for the follow-up audit record (2026-12-17)
+
+The documentation commit `d589a3eea3800c0de4c2e582ee80de74219c961b`
+completed GitHub Actions run `50021289757` successfully:
+- Geometry tests: passed.
+- Signature scanner tests: passed.
+- Android ARM64 and ARMv7 package builds: passed.
+- Artifact: `player-beam` (ID `17100920327`, SHA-256
+  `b59d239af3ae4bfaebe70e3e35a61d0b0acc1d860841eabad59d6e16285af16d`).
+
+This is a successful compile/package result, not runtime validation. The
+artifact remains **not approved for installation/testing** on the recorded
+1.26.71.1 device because the current Build ID gate is stale and the
+actor-identification, AABB, allocation ownership, material, shader-color,
+and detour contracts remain unresolved. No runtime hook was enabled by
+this documentation update.
