@@ -19,6 +19,9 @@ inline constexpr std::string_view TessellatorVertex =
     "FF C3 02 D1 EA 1B 00 FD E9 23 04 6D FD 7B 05 A9 FC 6F 06 A9 FA 67 07 A9 F8 5F 08 A9 F6 57 09 A9 F4 4F 0A A9 FD 43 01 91 5B D0 3B D5 68 17 40 F9";
 inline constexpr std::string_view MeshHelpersRenderMeshImmediately2 =
     "FD 7B BC A9 FC 5F 01 A9 F6 57 02 A9 F4 4F 03 A9 FD 03 00 91 FF C3 09 D1 57 D0 3B D5 F6 03 00 AA E0 03 01 AA E8 16 40 F9 F4 03 03 AA F5 03 02 AA";
+// Historical byte-pattern candidate only. Exact-target disassembly placed this
+// match at 0x0902bccc inside an existing caller, immediately after an indirect
+// call; it is NOT a function entry and must never be bound or called as one.
 inline constexpr std::string_view MaterialGroupCommon =
     "80 8C 05 F0 00 20 33 91 A1 83 00 D1 A2 43 01 D1 E4 83 01 91 E3 03 14 AA 25 00 80 52 1E D2 46 94 F4 37 40 F9 FF 7F 06 A9 F4 06 00 B4 81 22 00 91";
 
