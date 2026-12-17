@@ -1012,3 +1012,70 @@ References:
 - `https://github.com/TerserahGw/levimusic-android/blob/e1d6ea5cf2f01ce2d30ff804e066d99a1a873660/src/WorldLyrics3D.hpp`
 - `https://github.com/TerserahGw/levimusic-android/blob/e1d6ea5cf2f01ce2d30ff804e066d99a1a873660/src/NativeCandidate26711.hpp`
 - `https://github.com/UnsungBaker/Player-Beam/actions/runs/50047632048`
+
+
+## Source-level guard review and CI rebuild #128 (2026-12-17)
+
+Reviewed the active implementation files on `prototype/player-boxes`:
+- `src/mod/GameSignatureScanner.h`
+- `src/mod/GameSignatures.h`
+- `src/mod/GameSignatureScanner.cpp`
+- `src/mod/WorldRenderer.cpp`
+- `src/mod/MyMod.cpp`
+- `src/mod/Config.h`
+
+The source review confirms the fail-closed behavior is still intact:
+- `kExpectedGameBuildId` remains the 1.26.70.3 value
+  `c49cfa3e05869104c8915406b8865945b9d9c8a7`; it does not match the
+  supplied 1.26.71.1 device library.
+- `startWorldRenderer` refuses to scan or install hooks unless the loaded
+  library Build ID equals that expected value.
+- The config default remains `enabled=false`.
+- The eight signatures in `GameSignatures.h` are still explicitly described
+  as reference patterns for the earlier 1.26.70 build; they have not been
+  promoted to a 1.26.71.1 profile.
+- The current source still contains the unapproved assumptions previously
+  recorded: actor predicate, nearby-actor result wrapper/deallocator,
+  renderer/component offsets, function-pointer prototypes, and hook targets.
+  No code change was made to bypass those checks.
+
+The newer reference profile was also re-read directly. Its 1.26.71.1
+`NormalTick` binding shares the same candidate RVA, but its tick callback
+uses the callback argument as the player candidate. It does not validate
+Player-Beam's separate nearby-actor enumeration and filtering path. This is
+a useful alternative research lead, not enough evidence to change the current
+hook or its ABI.
+
+### CI run #128
+
+Workflow run `50048737404`, for commit
+`dd1e517966f847d2d1035706af8b4c6285310ee0`, completed successfully:
+- Geometry tests: passed.
+- Signature scanner tests: passed.
+- Android SDK/build-tools setup: passed.
+- ARM package build: passed.
+- Artifact upload: passed.
+- Release publishing: skipped (not a release run).
+
+Artifact:
+- ID: `17112946932`
+- Name: `player-beam`
+- SHA-256: `fde148f2c431e51a5c7d7bf288ccd03425b0639e8c81ac420356b0ffe0b957ee`
+- Workflow: https://github.com/UnsungBaker/Player-Beam/actions/runs/50048737404
+
+This confirms compilation, existing automated tests, and packaging only. It
+does not demonstrate runtime compatibility with 1.26.71.1. Do not install
+or test with hooks enabled on that target yet.
+
+### Next checks
+
+1. Trace the tick candidate's exact call/virtual-dispatch path and establish
+   its callback ABI and whether it can safely publish the local player.
+2. Identify a target-specific, reliable player enumeration/identity source;
+   compare a tick-argument strategy against the current nearby-actor path.
+3. Finish the nearby-actor function's caller-side lifetime/destructor trace.
+4. Validate actor/AABB and renderer/tessellator/material layouts at the exact
+   target, then check hook prologue relocation before creating a separate
+   1.26.71.1 profile.
+
+No runtime code, signatures, Build ID gate, hook, or config default changed.
