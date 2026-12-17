@@ -279,3 +279,33 @@ Inspection workflow:
 The additional analysis strengthens the dynamic-container and 16-byte-record interpretation, but does not resolve ownership or renderer ABI. The inspection workflow succeeded. The package build for commit `2771f245...` was still running when this report was updated; its result must be checked separately.
 
 No function pointers, hooks, offsets, Build ID gates, or runtime defaults were changed. The 1.26.71.1 profile remains **not approved for installation/testing**.
+
+
+## Cross-check against an independent 1.26.71.1 profile (2026-12-17)
+
+The release asset was rechecked directly in GitHub Releases:
+- Release: `binary-test2`
+- Asset: `libminecraftpe.so`
+- Published size: 340,430,632 bytes
+- Published SHA-256: `7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329`
+- This digest exactly matches the device-library digest already recorded above.
+
+An independent public project, pinned at
+`TerserahGw/levimusic-android@e1d6ea5cf2f01ce2d30ff804e066d99a1a873660`,
+contains a 1.26.71.1 profile with the same Build ID and SHA-256:
+- Profile: `src/NativeCandidate26711.hpp`
+- Audit script: `scripts/audit_native_26711.py`
+- The profile pins seven function bindings (tick, world render, three tessellator calls, mesh submission, and an actor predicate) and reuses selected object offsets from its 1.26.70.3 base profile.
+- Its audit script checks the exact file digest, ELF identity, all 27 fingerprints declared by that profile, selected branch destinations, the material-group address, and additional renderer/camera code fingerprints.
+
+This is useful independent corroboration, but it is not a drop-in compatibility approval for Player Beam:
+1. The external profile does not provide the same nearby-actor vector binding currently used by Player Beam.
+2. Its actor-predicate binding is at RVA `0x0902bccc`, while Player Beam's old 1.26.70-derived pattern currently matches at `0x0f5909e0`. This discrepancy must be resolved by semantic/call-site analysis; do not simply replace one address with the other.
+3. The external profile explicitly inherits several object offsets from its 1.26.70.3 profile and separately checks selected layout/render paths. That does not validate Player Beam's AABB component pointer chain, nearby-actor container ownership, or every shader/material assumption.
+4. The external audit is evidence from another project, not a substitute for running a reproducible audit against Player Beam's exact code and reviewing each relevant call site.
+
+### New priority
+
+Resolve the actor-predicate discrepancy first, then identify a safe nearby-player enumeration path whose exact return type and destruction contract are known. Keep the existing Build ID rejection and all hooks disabled for the device profile until those issues and the remaining renderer/AABB contracts are independently closed.
+
+No runtime code, hook target, function-pointer declaration, offset, Build ID gate, or configuration default was changed by this cross-check. The 1.26.71.1 profile remains **not approved for installation/testing**.
