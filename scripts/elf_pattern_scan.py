@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Static wildcard-signature presence check for an ELF64 AArch64 library.
+"""Static wildcard-signature presence check for ELF64 AArch64 libraries.
 
-This reports candidate byte-pattern matches only. It does not validate function
+Matches are candidate byte sequences only; they do not validate function
 semantics, ABI types, object layouts, offsets, or hook safety.
 """
 from __future__ import annotations
@@ -11,30 +11,34 @@ import struct
 import sys
 from pathlib import Path
 
-HEADERS = (\n    Path("src/mod/GameSignatures.h"),\n    Path("src/mod/GameSignatures_1_26_71_1.h"),\n)
+HEADERS = (
+    Path("src/mod/GameSignatures.h"),
+    Path("src/mod/GameSignatures_1_26_71_1.h"),
+)
 ELF_HEADER = struct.Struct("<16sHHIQQQIHHHHHH")
 PROGRAM_HEADER = struct.Struct("<IIQQQQQQ")
 
 
 def load_patterns() -> list[tuple[str, list[int | None]]]:
-    source = HEADER.read_text(encoding="utf-8")
-    found = re.findall(
-        r"inline constexpr std::string_view (\w+)\s*=\s*\n?\s*\"([^\"]+)\"\s*;",
-        source,
-    )
-    patterns = []
-    for name, raw in found:
-        tokens = raw.split()
-        parsed: list[int | None] = []
-        for token in tokens:
-            if token == "?":
-                parsed.append(None)
-            elif re.fullmatch(r"[0-9A-Fa-f]{2}", token):
-                parsed.append(int(token, 16))
-            else:
-                raise ValueError(f"Unsupported token {token!r} in {name}")
-        if parsed:
-            patterns.append((name, parsed))
+    patterns: list[tuple[str, list[int | None]]] = []
+    for header in HEADERS:
+        source = header.read_text(encoding="utf-8")
+        found = re.findall(
+            r'inline constexpr std::string_view (\w+)\s*=\s*\n?\s*"([^"]+)"\s*;',
+            source,
+        )
+        for name, raw in found:
+            tokens = raw.split()
+            parsed: list[int | None] = []
+            for token in tokens:
+                if token == "?":
+                    parsed.append(None)
+                elif re.fullmatch(r"[0-9A-Fa-f]{2}", token):
+                    parsed.append(int(token, 16))
+                else:
+                    raise ValueError(f"Unsupported token {token!r} in {header}:{name}")
+            if parsed:
+                patterns.append((f"{header.stem}::{name}", parsed))
     return patterns
 
 
@@ -86,7 +90,7 @@ def main() -> int:
     segments = executable_segments(binary)
     patterns = load_patterns()
     if not patterns:
-        raise ValueError(f"No signature patterns found in {HEADER}")
+        raise ValueError(f"No signature patterns found in {HEADERS}")
 
     print("Static signature presence report")
     print(f"ELF executable segments: {len(segments)}")
