@@ -71,8 +71,9 @@ jobs:
           BINARY="$RUNNER_TEMP/libminecraftpe.so"
           SCAN="$RUNNER_TEMP/signature-scan.txt"
           REPORT="$RUNNER_TEMP/local-player-disassembly.txt"
-          line="$(grep -F 'ClientInstanceGetLocalPlayer: UNIQUE CANDIDATE ' "$SCAN")"
-          address="$(printf '%s\\n' "$line" | sed -n 's/.*vaddr=\\(0x[0-9a-fA-F]*\\).*/\\1/p')"
+          line="$(grep -F 'ClientInstanceGetLocalPlayer: UNIQUE CANDIDATE' "$SCAN")"
+          address="${line##*vaddr=}"
+          address="${address%%,*}"
           test -n "$address"
           start=$((address))
           stop=$((start + 2048))
