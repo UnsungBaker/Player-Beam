@@ -2077,3 +2077,54 @@ player-only enumeration path for this target.
 No runtime source, function pointer, signature profile, hook, or Build ID gate
 was changed. This review is documentation-only; keep the 1.26.71.1 runtime gate
 closed and do not install/test the renderer hooks.
+
+
+## User correction: nearby IDA reference version (2026-12-17)
+
+The user corrected the version associated with the supplied IDA reference: the
+intended Minecraft build is **1.26.70.1**, not 1.26.70.3. The URL supplied
+in the message still contains the release-tag path `1.26.70.3`; therefore
+the tag/asset naming and the user's correction are recorded separately rather
+than silently treating the URL label as proof of the binary's source version.
+Until the asset's embedded metadata/source hash is independently reconciled,
+use the user's correction as the intended reference version, but do not use
+its addresses as exact-build evidence for 1.26.71.1.
+
+The authoritative runtime target for Player-Beam remains the exact
+1.26.71.1 ELF extracted from the user's Levi installation. No runtime
+signature, offset, Build ID gate, or hook was changed by this clarification.
+
+## NormalTick candidate disassembly review (2026-12-17)
+
+The exact-target byte scan still finds the legacy `NormalTick` pattern once
+at `0x0a4f8d0c`, and the wider disassembly confirms an AArch64 function-like
+entry sequence at that location. However, this does not yet establish that
+the routine is the per-player tick callback required by Player-Beam:
+
+- The candidate has zero direct `B`/`BL` references in the inspected
+  executable text. An indirect/vtable dispatch remains possible, but no
+  dispatch slot or caller has been tied to this address.
+- The disassembled body is very large and contains many unrelated-looking
+  subsystem calls and state transitions. The nearby symbol label is not
+  reliable identity evidence in this stripped binary.
+- The initial instructions form a plausible stack-frame prologue, but the
+  candidate's semantic role and exact callback ABI are still unconfirmed.
+- A one-time byte-pattern match establishes only that the bytes occur at this
+  address; it does not prove the routine is a player tick, nor that a detour
+  can safely relocate its prologue.
+
+**Decision:** keep this address unapproved as a tick hook. Do not use its
+argument as the local player and do not enable the target profile until an
+indirect dispatch/caller or equivalent semantic evidence establishes the
+function identity, callback ABI, and hook relocation safety.
+
+## Build #194 result (2026-12-17)
+
+Build workflow #194 completed successfully:
+- Run: https://github.com/UnsungBaker/Player-Beam/actions/runs/50160419815
+- Commit: `54dec5872fbce79af7002e4e352198dbe6a86b57`
+- Job: `build` — success.
+- Artifact: `player-beam`, ID `17164008841`, 471,451 bytes.
+
+This is a successful compile/package workflow result only. It does not validate
+runtime compatibility, hook safety, player enumeration, or in-game rendering.
