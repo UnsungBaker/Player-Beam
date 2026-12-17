@@ -9,6 +9,7 @@ on:
       - ".github/workflows/inspect-minecraft-elf.yml"
       - "scripts/elf_pattern_scan.py"
       - "src/mod/GameSignatures.h"
+      - "docs/BINARY_COMPATIBILITY.md"
 
 permissions:
   contents: read
@@ -32,6 +33,37 @@ jobs:
       - name: Scan existing signatures in executable segments
         run: python3 scripts/elf_pattern_scan.py "$RUNNER_TEMP/libminecraftpe.so"
 
+
+      - name: Disassemble aligned signature candidates
+        run: |
+          set -euo pipefail
+          if ! command -v llvm-objdump >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y llvm
+          fi
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          REPORT="$RUNNER_TEMP/disassembly-report.txt"
+          {
+            echo "Static disassembly excerpts; candidate addresses are not validated hooks."
+            echo "Build ID: $(readelf -n "$BINARY" | awk '/Build ID:/ {print $3; exit}')"
+            while read -r name address; do
+              echo
+              echo "=== $name at $address (96-byte window) ==="
+              start=$((address))
+              stop=$((start + 96))
+              llvm-objdump -d --start-address="$start" --stop-address="$stop" "$BINARY"
+            done <<'CANDIDATES'
+          RenderLevel 0x0ad69980
+          NormalTick 0x0a4f8d0c
+          TessellatorBegin 0x0a1ed7d0
+          TessellatorColor 0x0a1edd84
+          TessellatorVertex 0x0a1ee020
+          MeshHelpersRenderMeshImmediately2 0x0ad31764
+          ActorIsPlayer 0x0f5909e0
+          ActorFetchNearbyActorsSorted 0x0f5b5c50
+          CANDIDATES
+          } | tee "$REPORT"
+
       - name: Inspect hash and ELF metadata
         run: |
           set -euo pipefail
@@ -54,6 +86,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: minecraft-elf-report
-          path: ${{ runner.temp }}/elf-report.txt
+          path: |
+            ${{ runner.temp }}/elf-report.txt
+            ${{ runner.temp }}/disassembly-report.txt
           if-no-files-found: error
           retention-days: 7
