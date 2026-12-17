@@ -1652,3 +1652,43 @@ No runtime source, signature, Build ID gate, hook, or config default was
 changed. The 1.26.71.1 path remains fail-closed. Do not install or
 device-test this build with runtime hooks enabled until the remaining
 native contracts are established.
+
+
+## Alternative world-actor enumeration research (2026-12-17)
+
+A fresh search of public Bedrock mod sources found a possible alternative
+to the current nearby-actor query: `LevelGetRuntimeActorList`.
+
+At pinned BedrockTools revision
+`QYCottage/BedrockTools@4e44324d215987e1bef5cbe249151c844b678d1d`:
+
+- `TablistModule::onLocalPlayerTick` obtains the current Level from the
+  local Player, calls `LevelGetRuntimeActorList`, and filters the
+  returned actors with `ActorIsPlayer`. It explicitly adds the local
+  player separately.
+- The Tablist source declares the function as
+  `std::vector<void*> (*)(const Level*)`, i.e. a vector returned by value.
+- The same repository's hitbox module uses `NearbyActors` for spatial
+  rendering, so the actor-list approach is a distinct world-enumeration
+  path rather than proof that the nearby-query result has different
+  ownership.
+- BedrockTools' signature table includes a
+  `LevelGetRuntimeActorList` byte pattern, but this is from the pinned
+  1.26.70-era source baseline, not the exact 1.26.71.1 ELF.
+
+A separate public Bedrock client source search showed a materially
+different declaration for a similarly named method:
+`void(Level*, std::vector<void*>&)`. This is not target evidence, but it
+highlights why the function's C++ ABI cannot be guessed from its name or
+copied across platform/version boundaries.
+
+**Assessment:** a verified Level actor list could be a better basis for
+enumerating all players than a radius-limited nearby query. It may also
+avoid the current nearby-result allocator-release assumption. However,
+the exact 1.26.71.1 method address, return/parameter ABI, vector ownership,
+and Level acquisition path have not been established. The
+`ActorIsPlayer` predicate still requires exact-target confirmation.
+Do not replace the current implementation or enable hooks based on this
+source comparison alone.
+
+No runtime code, signature, Build ID gate, hook, or config default changed.
