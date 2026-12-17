@@ -410,3 +410,31 @@ The next implementation work remains target-specific ABI validation:
 identify a reliable local-player source and player classification mechanism,
 prove actor-query return ownership, validate hook callback prototypes and
 relocation safety, and verify renderer/object layouts in the exact target ELF.
+
+
+## Latest CI and runtime-gate regression result (2026-12-17)
+
+The updated workflow completed successfully on run #183:
+https://github.com/UnsungBaker/Player-Beam/actions/runs/50148992107
+
+The run executed, in order, the player-box geometry tests, signature-scanner
+tests, and the new `RuntimeCompatibilityGateTests.cpp` regression test.
+All three completed successfully before Android packaging. The Android
+package build and artifact upload also completed successfully.
+
+- Artifact ID: `17160389460`
+- Artifact name: `player-beam`
+- Uploaded size: `471497` bytes
+- Workflow job: `154643178889`
+
+This confirms that the regression test is now part of CI and that the package
+still builds. It deliberately confirms that the 1.26.71.1 runtime gate remains
+closed; it does not establish in-game compatibility.
+
+The preceding run #181 also completed successfully, but it did not include
+the workflow YAML change that added the new gate-test step. Run #182 was
+cancelled before creating any jobs. Run #183 is therefore the first confirmed
+successful execution of the new gate-test step.
+
+No runtime hook, function prototype, target Build ID allowlist, or default
+configuration was changed by this CI recovery.
