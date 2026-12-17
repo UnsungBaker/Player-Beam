@@ -57,3 +57,57 @@ usage, return conventions, relevant class/component layouts, renderer field
 offsets, and allocation ownership. Then add isolated profile-specific tests.
 Until then, keep the device build rejected and do not ask the user to test this
 binary with renderer hooks enabled.
+
+
+## First target-binary disassembly pass (2026-12-16)
+
+Inspection workflow:
+- Run: https://github.com/UnsungBaker/Player-Beam/actions/runs/49940781038
+- Artifact: `minecraft-elf-report` (successful; includes `elf-report.txt` and `disassembly-report.txt`)
+- The artifact's ELF hash and Build ID match the device library listed above.
+
+The 96-byte excerpts provide useful clues, but they are not enough to approve
+any function pointer or hook:
+
+- `TessellatorColor` begins with four scalar floating-point inputs being
+  multiplied by 255 and converted to integer channels. This is consistent
+  with a color-setting routine, but does not prove its complete prototype or
+  object type.
+- `TessellatorVertex` reads and updates counters at offsets `0x290` and
+  `0x294`, consistent with a buffered vertex writer. The full state and
+  argument contract remain unknown.
+- `ActorFetchNearbyActorsSorted` uses register `x8` as an output address
+  (`mov x19, x8`, followed by writes through that address). This is an
+  important AArch64 indirect-result clue for the large vector-like return
+  value. The C++ return type, hidden-result layout, allocator, and release
+  contract still need confirmation.
+- `ActorIsPlayer`'s excerpt performs a lookup-like sequence involving a
+  value derived from the actor object. That could be compatible with a type
+  predicate, but the excerpt does not prove it returns a boolean or accepts
+  the assumed object.
+- The other excerpts show plausible function prologues and internal work, but
+  96 bytes do not establish complete function boundaries or calling
+  conventions.
+
+**Disassembler caveat:** the library is stripped. The labels printed by
+`llvm-objdump` are nearest available symbol labels, not reliable names for
+these candidate addresses. The address headings in the report identify the
+byte-match locations; do not interpret the displayed symbol names as the
+candidate functions' names.
+
+### Next static checks
+
+1. Extend disassembly windows and inspect branch targets and callers/callees
+   to establish real function boundaries.
+2. Compare each candidate's complete instruction sequence with the source
+   signature and determine whether the match starts at the function entry.
+3. Trace register use and call sites to validate every function prototype,
+   especially the indirect vector return in `x8`.
+4. Trace the vector's allocation and destruction path before using
+   `_ZdlPv` on its storage.
+5. Resolve actor component and renderer field accesses from the target
+   binary before trusting any hardcoded offsets.
+
+No source hooks, function pointer declarations, Build ID gates, or runtime
+configuration were changed as a result of this first disassembly pass.
+The 1.26.71.1 device profile remains **not approved for installation/testing**.
