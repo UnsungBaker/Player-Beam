@@ -2474,3 +2474,79 @@ No runtime source, hook, function-pointer declaration, offset, Build ID gate,
 or configuration default was changed by this cross-check. The exact
 1.26.71.1 runtime profile remains fail-closed and is not approved for
 installation/testing.
+
+
+## Cross-project semantic review of actor filtering and nearby query (2026-12-17)
+
+The earlier conclusion that the `ActorIsPlayer` candidate was likely only an
+actor-handle validity helper was too strong. A further source review of
+`QYCottage/BedrockTools` at commit
+`4e44324d215987e1bef5cbe249151c844b678d1d` found direct semantic use of
+the same legacy signature definitions:
+
+- Its hitbox module resolves `SignatureId::ActorIsPlayer` and calls the
+  resulting `bool(void*)` predicate on nearby actor pointers to distinguish
+  players from other entities.
+- Its skin-stealer module calls the same predicate on an attack target before
+  treating that target as a player.
+- Its tablist module iterates a runtime actor list and uses the predicate to
+  filter player entries.
+- Its hitbox module uses `kMobActorType = 0x100` for the nearby query, matching
+  Player-Beam's current third argument. This supports interpreting `0x100`
+  as the nearby query's mob/actor category selector, not as proof of a
+  player-only list.
+- Its `NearbyActors` wrapper represents the result as a three-pointer
+  container of 16-byte `{Actor*, float distanceSquared}` entries and releases
+  the returned `begin` allocation through `_ZdlPv`. This matches the
+  structure observed in Player-Beam's exact-target disassembly. In addition,
+  the exact-target caller at `0x0f23e44c` loads the returned begin pointer
+  and passes it to `_ZdlPv` on both the normal and cleanup paths.
+
+### Corrected interpretation
+
+This is meaningful independent semantic corroboration for the legacy
+`ActorIsPlayer` and nearby-query API names, and it strengthens the
+three-pointer/16-byte-entry/`_ZdlPv` ownership interpretation. The earlier
+handle-table analysis does not by itself disprove player classification: a
+player predicate may use a registry/table lookup internally.
+
+However, BedrockTools' call sites and source are not a same-build ABI proof
+for the exact 1.26.71.1 library. The exact-target candidate's long wildcard
+pattern includes bytes after its boolean-returning routine, including the
+next function's prologue; that can be a deliberate uniqueness suffix, but
+the signature must still be split and its entry boundary checked before use.
+The target's table lookup must be traced far enough to identify what key or
+registry it checks. Therefore:
+
+- Do not describe `ActorIsPlayer` as disproven; classify its semantics as
+  **plausible and independently corroborated, but not yet exact-build
+  approved**.
+- The nearby query's `0x100` argument is corroborated as the mob/actor
+  category selector, not a player-only filter. Keep an explicit
+  `ActorIsPlayer`-style predicate in the eventual filtering design, after
+  its target entry and semantics are confirmed.
+- The returned storage release through `_ZdlPv` now has exact-target caller
+  evidence as well as independent wrapper precedent. Still verify the
+  container's complete lifetime and guard against duplicate/free paths before
+  reusing the current RAII wrapper.
+- The independent hitbox source also corroborates the conceptual AABB
+  component chain: state-vector component at actor + `0x230`, with the AABB
+  component slot immediately after it. The target's actual AABB payload
+  offset/layout and lifetime still need exact-build confirmation.
+
+### Revised next checks
+
+1. Reclassify and inspect the `ActorIsPlayer` candidate's function boundary
+   and table key semantics using its target call sites; do not rely on the
+   old function label alone.
+2. Finish the nearby-query caller audit, including all early exits and
+   destructor paths, before approving `BufferGuard`.
+3. Inspect the exact target AABB payload load path and confirm the component
+   slot and payload offset, rather than copying offsets from another version.
+4. Keep the local-player question separate: a local-player tick callback can
+   identify the origin actor, while the nearby query plus a validated player
+   predicate is the candidate path for other players.
+
+No runtime source, hook, signature, offset, Build ID gate, or configuration
+default was changed by this source comparison. The 1.26.71.1 profile remains
+fail-closed.
