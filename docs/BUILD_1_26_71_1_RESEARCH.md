@@ -438,3 +438,20 @@ successful execution of the new gate-test step.
 
 No runtime hook, function prototype, target Build ID allowlist, or default
 configuration was changed by this CI recovery.
+
+
+## Package CI confirmation after gate-test documentation (2026-12-17, workflow run #184)
+
+The package workflow for commit `850ea916a4747fb66e79ccc635bc5d516aff0262` completed successfully:
+https://github.com/UnsungBaker/Player-Beam/actions/runs/50150578823
+
+The run executed the player-box geometry tests, signature-scanner tests, and
+`RuntimeCompatibilityGateTests.cpp` fail-closed regression test. Android SDK
+and build-tools setup, package compilation, and artifact upload also passed.
+The uploaded `player-beam` artifact is ID `17161249366`, size 471,501 bytes,
+SHA-256 `c25762dc1b4152319c3cbecc48d70d5f21ba737131f3144aa7ffab39af4682c0`.
+
+This confirms the latest branch head still passes the automated checks and
+produces a package. It does not validate the target 1.26.71.1 runtime ABI;
+the unknown-build gate remains closed and the artifact is not approved for
+in-game testing.
