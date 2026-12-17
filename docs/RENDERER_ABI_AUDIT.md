@@ -1361,3 +1361,44 @@ default was changed.
 
 Until then, keep the current fail-closed Build ID gate and disabled default.
 Do not install or device-test with hooks enabled on 1.26.71.1.
+
+
+## CI rebuild #134 and confirmation of fail-closed target gate (2026-12-17)
+
+Workflow run `50056292733` tested commit
+`9619a37a538c05c27925f97eddaf687a69ac3cd1` and completed successfully.
+The build job reports:
+- Player-box geometry tests: passed.
+- Signature scanner tests: passed.
+- Android SDK/build-tools setup: passed.
+- ARM package build: passed.
+- Artifact upload: passed.
+- Release publishing: skipped (not a release run).
+
+Workflow: https://github.com/UnsungBaker/Player-Beam/actions/runs/50056292733
+
+The run confirms the documentation-only audit commit did trigger CI and that
+the current source still compiles, passes the existing tests, and packages.
+It does not provide runtime compatibility evidence.
+
+### Exact-build gate recheck
+
+Re-read the active `GameSignatureScanner.h`, `GameSignatures.h`,
+`WorldRenderer.cpp`, and `GameSignatureDiagnostics.cpp` at the tested
+branch head. The active gate still expects
+`c49cfa3e05869104c8915406b8865945b9d9c8a7`, while the supplied
+1.26.71.1 binary is identified by
+`fe42af0577971740c92ff18cd32978ef4287d824` and SHA-256
+`7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329`.
+
+The signatures remain explicitly sourced from the 1.26.70-era
+BedrockTools reference. They are not a dedicated 1.26.71.1 profile.
+The separate public 1.26.71.1 profile reviewed earlier supplies useful
+fingerprints for several shared code locations, but it does not establish
+Player-Beam's actor predicate, nearby-result ownership, or complete
+multiplayer actor enumeration.
+
+No runtime source, signature, Build ID gate, hook, or config default changed.
+The 1.26.71.1 path remains blocked and fail-closed. Do not install or
+device-test with runtime hooks enabled until the native contracts listed
+above are verified.
