@@ -235,3 +235,46 @@ the time of this audit. It still proves compilation, tests, and packaging only;
 it does not validate the 1.26.71.1 runtime ABI, actor enumeration, hook
 prototypes, or renderer object layouts. The runtime Build ID gate remains
 closed and no device test should be attempted with this build.
+
+
+## Deeper target call-site review (2026-12-17, inspection workflow run 31)
+
+The next inspection pass revisited the old `ClientInstanceGetLocalPlayer`
+candidate at RVA `0x090d801c`, the `NormalTick` candidate at
+`0x0a4f8d0c`, and the nearby-actor query's callers.
+
+The bytes at `0x090d801c` begin with a stack-frame setup, preserve the
+incoming object pointer, and pass an address at object offset `0x258` into
+helper calls. The local disassembly window does not show a direct return of a
+player pointer, nor does it establish the expected ClientInstance method
+identity. The legacy label and old `void* (*)(void*)`-style assumption are
+therefore not accepted as a target binding. More function-boundary and
+caller evidence is required.
+
+The `NormalTick` candidate has a substantial body with many indirect
+virtual calls and accesses to object fields (including offsets `0xe78`,
+`0xcc8`, and `0xcc0`). The direct branch scan still finds zero B/BL
+references to its entry. This is consistent with a dispatch-driven callback,
+but does not by itself prove the method's semantic identity, callback timing,
+or that its `x0` argument is the local player. The old tick-hook prototype
+must remain unapproved for this target.
+
+The nearby-actor routine is called from multiple call sites. In the inspected
+callers, `x8` points to caller-owned stack storage for the returned
+three-pointer container, while `x0`, `x1`, and `w2` carry query
+arguments. One caller supplies a 3D extent and the integer `319`, then
+iterates 16-byte records and compares actor positions. This strengthens the
+evidence for a nearby-actor spatial query and a hidden-result container, but
+does not establish that it enumerates only players, that `319` means the
+old `kMobActorType` constant, or who owns/releases the returned allocation.
+Other callers use different query parameters, so the function cannot be
+treated as a full-world player list.
+
+**Result:** no new target function is approved for runtime use. In particular,
+do not bind the local-player candidate, assume the tick argument is the local
+player, or use the nearby-actor routine as a player-only list. The 1.26.71.1
+runtime gate remains closed until a reliable local-player source, player
+filter, query ABI/ownership, and renderer object contracts are independently
+established.
+
+Inspection artifact: [workflow run 31](https://github.com/UnsungBaker/Player-Beam/actions/runs/50093666847).
