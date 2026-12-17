@@ -117,3 +117,33 @@ cross-version; its match alone must not be used to enable full-world player
 enumeration.
 
 Inspection artifact: [workflow run 50086849820](https://github.com/UnsungBaker/Player-Beam/actions/runs/50086849820).
+
+
+
+## Follow-up inspection results (2026-12-17, workflow run 28)
+
+The cross-version actor-list pattern match at RVA `0x0fc5dd54` was a
+false lead for function discovery. The disassembly shows that this address
+lands inside an existing routine rather than at a demonstrated function
+entry. The branch-reference scan found **zero direct AArch64 B/BL references**
+to that address. The surrounding code does not establish the expected
+Level actor-list behavior or its C++ return ABI.
+
+The candidate was therefore removed from the target-specific signature header,
+the direct-branch scanner, and the inspection workflow. It must not be used
+for actor enumeration or runtime binding. This does not prove that the target
+has no Level actor-list method; it means this older fingerprint did not locate
+it reliably.
+
+The inspection workflow completed successfully:
+[workflow run 50088669657](https://github.com/UnsungBaker/Player-Beam/actions/runs/50088669657).
+Its artifact is `minecraft-elf-report` (artifact ID `17132631787`).
+
+The concurrent Android package workflow
+[run 50088669563](https://github.com/UnsungBaker/Player-Beam/actions/runs/50088669563)
+was cancelled during Android build-tools installation. Geometry and signature
+scanner tests had passed, but package compilation and artifact upload were
+skipped. No new installable package was produced by that run.
+
+The exact-build actor enumeration and ABI questions remain unresolved.
+The runtime Build ID gate remains unchanged and hooks remain disabled.
