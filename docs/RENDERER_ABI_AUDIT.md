@@ -645,3 +645,40 @@ neither package is approved for installation/testing on that device.
 
 No runtime code, hook, Build ID gate, or default configuration was changed
 by this package verification.
+
+
+## 1.26.71.1 actor-side cross-reference review (2026-12-17)
+
+Reviewed the pinned public 1.26.71.1 ARM64 profile in
+`TerserahGw/levimusic-android` at
+`e1d6ea5cf2f01ce2d30ff804e066d99a1a873660`, specifically
+`src/NativeCandidate26711.hpp` and `scripts/audit_native_26711.py`.
+The profile independently records the same exact target Build ID and SHA-256
+as the user's device. Its static audit checks 27 exact instruction
+fingerprints and selected branch/material references. In addition to the
+renderer/tessellator fingerprints already noted above, it records these
+actor-adjacent candidates:
+- `isGliding` at RVA `0xf2d45d0` (the profile's audited entry is
+  `0xf2d45d0`; the inherited 1.26.70.3 entry is different).
+- `onGround` query at RVA `0xfaf4b70`.
+- an actor-layout instruction fingerprint at RVA `0xf5b2d18`.
+- water and solid-block query candidates at `0xf58f438` and
+  `0xfcc7ea0` respectively.
+
+This gives additional exact-build locations worth disassembling for actor
+state and world-query context. It does **not** establish that the actor-layout
+fingerprint is an actor identity predicate, does not prove that either query
+returns a player classification, and does not document a nearby-actor vector's
+C++ type/destructor/ownership. The 1.26.71.1 profile also inherits several
+object offsets from its 1.26.70.3 base profile, so those inherited offsets
+must not be treated as independently proven by this review.
+
+Decision: no Player-Beam runtime code was changed. The expected Build ID,
+hook enablement, and disabled-by-default config remain unchanged. Next
+investigation is to trace callers and data flow around the actor-side
+candidates and to establish a target-specific player enumeration and
+container lifetime contract before any native hook can be enabled.
+
+Pinned references reviewed:
+- `https://github.com/TerserahGw/levimusic-android/blob/e1d6ea5cf2f01ce2d30ff804e066d99a1a873660/src/NativeCandidate26711.hpp`
+- `https://github.com/TerserahGw/levimusic-android/blob/e1d6ea5cf2f01ce2d30ff804e066d99a1a873660/scripts/audit_native_26711.py`
