@@ -785,3 +785,36 @@ Pinned references:
 
 No runtime code, signatures, Build ID gate, or default configuration
 was changed by this source-contract cross-check.
+
+
+
+## Nearby-actor query argument cross-check (2026-12-17)
+
+A focused reread of the pinned BedrockTools hitbox implementation and its
+nearby-actor wrapper confirms that Player-Beam's query arguments were copied
+from an established source-level usage pattern:
+
+- BedrockTools declares `kMobActorType = 0x100` and calls
+  `NearbyActors{localPlayer, {30.0f, 30.0f, 30.0f}, kMobActorType}`.
+  Player-Beam uses the same actor-type value, extent, and argument order.
+- BedrockTools iterates the returned 16-byte actor/distance records, skips
+  null/self entries, and calls its `Actor_isPlayer` predicate to separate
+  players from other entities. This confirms that the query is intended to
+  provide a broader nearby-actor set, with player classification applied
+  afterward; `0x100` should not be reinterpreted as a player-only filter.
+- Its AABB helper checks the state-vector component and AABB component before
+  reading the AABB, matching the component-chain shape used by Player-Beam.
+  The pinned source also confirms that the first component pointer is a
+  validity prerequisite, not an unused value.
+
+This closes a source-reference question about the query's third argument and
+the intended filtering sequence. It does not establish that the exact
+1.26.71.1 implementation preserves the same argument semantics, record
+layout, component offsets, or allocator behavior. The native vector's
+ownership/destructor contract and all target-specific ABI checks remain open.
+No runtime source, signature, hook, Build ID gate, or config default changed.
+
+Pinned references:
+- `https://github.com/QYCottage/BedrockTools/blob/4e44324d215987e1bef5cbe249151c844b678d1d/src/modules/visual/hitbox.cpp`
+- `https://github.com/QYCottage/BedrockTools/blob/4e44324d215987e1bef5cbe249151c844b678d1d/src/sdk/world/NearbyActors.hpp`
+- `https://github.com/QYCottage/BedrockTools/blob/4e44324d215987e1bef5cbe249151c844b678d1d/src/sdk/world/NearbyActors.cpp`
