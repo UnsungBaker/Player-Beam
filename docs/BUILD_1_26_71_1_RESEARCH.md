@@ -68,3 +68,12 @@ runtime hooks.
 The exact-build actor predicate, full player enumeration, actor-query
 container ownership, and remaining render/object ABI contracts are still open.
 The runtime Build ID gate and disabled-by-default config remain unchanged.
+
+
+## Inspection workflow guardrails
+
+The inspection workflow now runs when the target-specific signature header
+changes. Before scanning, it asserts both the expected GNU Build ID and SHA-256
+for the supplied 1.26.71.1 ELF. This is a target-selection guard, not a
+provenance investigation. The workflow still reports static candidates only;
+it does not authorize runtime hooks.
