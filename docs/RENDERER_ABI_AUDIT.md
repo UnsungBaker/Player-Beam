@@ -250,3 +250,32 @@ No hook, function-pointer declaration, expected Build ID, or runtime default was
 
 Build workflow for this commit is still running at the time of this report:
 https://github.com/UnsungBaker/Player-Beam/actions/runs/49942857785
+
+
+## Caller/helper and extended tick inspection (2026-12-17)
+
+Inspection workflow:
+- Run: https://github.com/UnsungBaker/Player-Beam/actions/runs/49943261048
+- Inspected commit: `2771f24571fcaad1477522af366db93eb4a9355e`
+- Artifact ID: `17065801704` (`minecraft-elf-report`)
+- Artifact SHA-256: `1faf6f206a615818906a84d235483556c1089f0f6ff24f30fe12e5a59bdf9d2e`
+- The embedded library still matches the device binary's SHA-256 and Build ID.
+
+### Nearby-actor helper and callers
+
+- The helper at `0x0f5b6c78` receives pointer-range-like inputs and computes element counts using a 16-byte stride. Its control flow branches on the range length and performs in-place record operations. This is consistent with a sorting/finalization helper for 16-byte records, but does not identify the record's C++ type or comparator semantics.
+- The inspected caller at `0x080e2320` passes a stack address as the hidden-result destination to `ActorFetchNearbyActorsSorted`. Immediately afterward it loads two fields from that result object and compares them as begin/end pointers, then iterates records through the first pointer. This independently supports a three-pointer, vector-like result object returned indirectly.
+- The workflow collected six other caller windows as well. Direct calls are real leads, but the excerpts do not yet prove the concrete container type, allocator traits, or which destructor owns the returned storage.
+- Consequently, the existing `NativeActorVector` / `BufferGuard` wrapper and its `_ZdlPv` release assumption remain unapproved. Do not change the release path based only on these observations.
+
+### NormalTick candidate
+
+- The extended window at `0x0a4f8d0c` begins with a plausible AArch64 function prologue and then accesses numerous fields through its first object argument.
+- The routine's object-oriented shape alone does not prove that it is the intended tick callback. The direct-branch scan still reports zero direct B/BL references to this candidate; indirect dispatch remains possible, but the signature could also identify the wrong routine.
+- Do not install a hook at this address until the function identity and call path are independently established.
+
+### Current result
+
+The additional analysis strengthens the dynamic-container and 16-byte-record interpretation, but does not resolve ownership or renderer ABI. The inspection workflow succeeded. The package build for commit `2771f245...` was still running when this report was updated; its result must be checked separately.
+
+No function pointers, hooks, offsets, Build ID gates, or runtime defaults were changed. The 1.26.71.1 profile remains **not approved for installation/testing**.
