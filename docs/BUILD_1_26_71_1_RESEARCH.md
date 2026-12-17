@@ -278,3 +278,19 @@ filter, query ABI/ownership, and renderer object contracts are independently
 established.
 
 Inspection artifact: [workflow run 31](https://github.com/UnsungBaker/Player-Beam/actions/runs/50093666847).
+
+
+## Package CI confirmation after documentation update (2026-12-17, workflow run #175)
+
+The follow-up package workflow for commit
+`fa998f4ffd2957393e021ee96d59dd537af2df0c` completed successfully:
+[workflow run 50143060239](https://github.com/UnsungBaker/Player-Beam/actions/runs/50143060239).
+All build steps passed, including geometry tests, signature-scanner tests,
+Android build-tools setup, package compilation, and artifact upload.
+
+The resulting `player-beam` artifact is ID `17157842318`, with SHA-256
+`58d48e500543a8cd0195b0f1e39a39f7e856780663c3ed66b44c224add5ce30c`.
+This is a newer packaged artifact than run #174 and confirms the current
+documentation commit still builds. It remains a compile/test/package result
+only: no 1.26.71.1 in-game ABI compatibility has been established, and the
+unknown-build runtime gate remains closed.
