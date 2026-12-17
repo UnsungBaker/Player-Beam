@@ -494,3 +494,24 @@ confirmed bug or a safe change without the callee ABI.
 
 No runtime code was changed in this pass. The unknown-build gate remains
 closed, and the package must not be treated as ready for device testing.
+
+
+## Package CI confirmation after renderer audit (2026-12-17, workflow run #186)
+
+The package workflow for commit
+`3838ee5b8098379ceb02f65a6277bb8275ade6f1` completed successfully:
+[workflow run #186](https://github.com/UnsungBaker/Player-Beam/actions/runs/50152632794).
+
+The geometry tests, signature-scanner tests, and
+`RuntimeCompatibilityGateTests.cpp` check all passed. Android SDK/build-tools
+setup, package compilation, and artifact upload also completed successfully.
+The uploaded `player-beam` artifact is ID `17163020236`, size 471,451 bytes,
+SHA-256
+`e05ac8ca8d18b5643a04b6e042e676fb2ea6591204548af442afcd20bb787b17`.
+
+This run confirms the renderer audit documentation commit still builds and
+that CI continues to enforce the closed 1.26.71.1 runtime gate. It does not
+validate target runtime compatibility. The exact target actor/player
+identification, local-player source, nearby-query container ownership,
+callback prototypes, and renderer/object layouts remain unresolved. No
+runtime hook or target Build ID allowlist was changed.
