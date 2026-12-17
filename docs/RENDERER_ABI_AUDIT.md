@@ -617,3 +617,31 @@ Pinned references:
 
 No runtime source, hook, function pointer, Build ID gate, or default setting
 was changed by this cross-check.
+
+
+## Latest package artifact verification (2026-12-17)
+
+The package workflow for commit `d61e6efd2a3404fea93a6dc5360abe81527d2ae2`
+completed successfully:
+- Run: https://github.com/UnsungBaker/Player-Beam/actions/runs/50040087104
+- Geometry tests: passed.
+- Signature scanner tests: passed.
+- Android ARM64 and ARMv7 builds: passed.
+- Artifact: `player-beam`, ID `17107579028`, SHA-256
+  `6d22f64e6a8d917f97e1dc5a975289454cc1caf65fbd621abcd7bef7db893d71`.
+- ARM64 package: `player_beam-v1.0.0-arm64-v8a.levipack` (272,675 bytes).
+- ARMv7 package: `player_beam-v1.0.0-armeabi-v7a.levipack` (203,086 bytes).
+- Both archives contain `libplayer_beam.so`, `manifest.json`, and the
+  config/schema files. Their embedded configuration retains red
+  `#FF2020`, width `1.2`, and `enabled: false`.
+- Release publishing was skipped; these files are available as a workflow
+  artifact, not a new GitHub Release.
+
+The archive structure and ELF machine types were inspected after downloading
+the artifact. This verifies packaging for AArch64 and ARMv7 only. It does not
+verify runtime compatibility with the device's 1.26.71.1 binary. The current
+profile gate and unresolved native ABI/object-lifetime issues remain blockers;
+neither package is approved for installation/testing on that device.
+
+No runtime code, hook, Build ID gate, or default configuration was changed
+by this package verification.
