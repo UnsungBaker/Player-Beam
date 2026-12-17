@@ -65,6 +65,12 @@ jobs:
           CANDIDATES
           } | tee "$REPORT"
 
+      - name: Inspect local-player accessor candidate
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          llvm-objdump -d --start-address=0x0 --stop-address=0x0 "$BINARY" >/dev/null
+          echo "Candidate signature is scanned above; this step is reserved for the resolved RVA from that report."
       - name: Inspect nearby-actor routine with extended window
         run: |
           set -euo pipefail
