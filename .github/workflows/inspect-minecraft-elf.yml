@@ -7,7 +7,7 @@ on:
       - prototype/player-boxes
     paths:
       - ".github/workflows/inspect-minecraft-elf.yml"
-      - "scripts/elf_pattern_scan.py"
+      - "scripts/elf_pattern_scan.py"\n      - "scripts/elf_branch_refs.py"
       - "src/mod/GameSignatures.h"
       - "docs/BINARY_COMPATIBILITY.md"
 
@@ -88,6 +88,6 @@ jobs:
           name: minecraft-elf-report
           path: |
             ${{ runner.temp }}/elf-report.txt
-            ${{ runner.temp }}/disassembly-report.txt
+            ${{ runner.temp }}/disassembly-report.txt\n            ${{ runner.temp }}/actor-fetch-extended.txt\n            ${{ runner.temp }}/branch-references.txt
           if-no-files-found: error
           retention-days: 7
