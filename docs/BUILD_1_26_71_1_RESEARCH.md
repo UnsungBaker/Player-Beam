@@ -147,3 +147,28 @@ skipped. No new installable package was produced by that run.
 
 The exact-build actor enumeration and ABI questions remain unresolved.
 The runtime Build ID gate remains unchanged and hooks remain disabled.
+
+
+## Additional reference link and CI recovery (2026-12-17)
+
+The additional release URL supplied for reference points to the
+`1.26.70.3_arm64.so.i64` asset in the
+`1503Dev/minecraft-ida-database` release. The asset is an IDA database
+(`.i64`), approximately 918 MB, for Minecraft 1.26.70.3; it is not a raw
+`libminecraftpe.so` ELF and is one version older than the 1.26.71.1 target.
+It may be useful as an older-version reverse-engineering reference, but it
+cannot replace the already supplied target ELF or establish target ABI facts.
+
+The previously reported build run #165 (run ID `50088669563`) is now confirmed
+as **successful**: geometry tests, signature scanner tests, Android SDK/build
+setup, package compilation, and artifact upload all completed. Its
+`player-beam` artifact is ID `17135117629` (SHA-256
+`117171eef7794a544b0dcb5e75dca588b1563e7e5dfd0b535dc256a2a9fdbbc2`).
+This package was built from commit `357973eb`, before the subsequent false-positive
+cleanup commits, so it is a successful packaging check, not a current-target
+runtime validation.
+
+The build workflow's concurrency policy was changed from
+`cancel-in-progress: true` to `false` so rapid commits no longer cancel an
+in-progress build in the same ref group. The first build for this change is
+being tracked separately; no result is assumed until the workflow completes.
