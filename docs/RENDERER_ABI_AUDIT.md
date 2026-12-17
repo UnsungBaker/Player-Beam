@@ -300,7 +300,7 @@ contains a 1.26.71.1 profile with the same Build ID and SHA-256:
 
 This is useful independent corroboration, but it is not a drop-in compatibility approval for Player Beam:
 1. The external profile does not provide the same nearby-actor vector binding currently used by Player Beam.
-2. Its actor-predicate binding is at RVA `0x0902bccc`, while Player Beam's old 1.26.70-derived pattern currently matches at `0x0f5909e0`. This discrepancy must be resolved by semantic/call-site analysis; do not simply replace one address with the other.
+2. The external profile's seventh binding is `RenderMaterialGroupCommon`, not an actor predicate. Its seven bindings are tick, world render, tessellator begin/color/vertex, mesh submission, and material-group rendering. It therefore provides no independent ActorIsPlayer RVA and does not confirm or contradict Player Beam's actor-predicate candidate at `0x0f5909e0`.
 3. The external profile explicitly inherits several object offsets from its 1.26.70.3 profile and separately checks selected layout/render paths. That does not validate Player Beam's AABB component pointer chain, nearby-actor container ownership, or every shader/material assumption.
 4. The external audit is evidence from another project, not a substitute for running a reproducible audit against Player Beam's exact code and reviewing each relevant call site.
 
@@ -309,3 +309,17 @@ This is useful independent corroboration, but it is not a drop-in compatibility 
 Resolve the actor-predicate discrepancy first, then identify a safe nearby-player enumeration path whose exact return type and destruction contract are known. Keep the existing Build ID rejection and all hooks disabled for the device profile until those issues and the remaining renderer/AABB contracts are independently closed.
 
 No runtime code, hook target, function-pointer declaration, offset, Build ID gate, or configuration default was changed by this cross-check. The 1.26.71.1 profile remains **not approved for installation/testing**.
+
+
+## Package build verification (2026-12-17)
+
+The documentation-only commit `f61b92a32843aaaa781c689ba93e3bda66709bf4` completed its GitHub Actions package build successfully:
+- Run: https://github.com/UnsungBaker/Player-Beam/actions/runs/49945085036
+- Geometry tests: passed.
+- Signature scanner tests: passed.
+- Android package builds: passed for ARM64 and ARMv7.
+- Artifact: `player-beam`, ID `17066947210`, SHA-256 `e1d74f2f48b214988885a533723a107ca4b8cb9228b4f11e11350249d21b76da`.
+- The artifact contains both `.levipack` packages. Their embedded configuration retains `boxColor: #FF2020`, `boxWidth: 1.2`, and `enabled: false`.
+- Release publishing was skipped; the packages are available as the workflow artifact, not as a new GitHub Release.
+
+This build does not change the runtime implementation or resolve any native ABI/layout blocker. The exact 1.26.71.1 profile remains rejected by the existing Build ID gate and is not approved for installation/testing.
