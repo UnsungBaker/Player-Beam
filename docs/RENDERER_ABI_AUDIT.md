@@ -818,3 +818,46 @@ Pinned references:
 - `https://github.com/QYCottage/BedrockTools/blob/4e44324d215987e1bef5cbe249151c844b678d1d/src/modules/visual/hitbox.cpp`
 - `https://github.com/QYCottage/BedrockTools/blob/4e44324d215987e1bef5cbe249151c844b678d1d/src/sdk/world/NearbyActors.hpp`
 - `https://github.com/QYCottage/BedrockTools/blob/4e44324d215987e1bef5cbe249151c844b678d1d/src/sdk/world/NearbyActors.cpp`
+
+
+
+## Exact-build actor-layout reference trace (2026-12-17)
+
+A further review of the pinned Aurelis Lyra 1.26.71.1 profile
+(`TerserahGw/levimusic-android`, commit
+`e1d6ea5cf2f01ce2d30ff804e066d99a1a873660`) traced how its
+actor-adjacent fingerprint is actually used, rather than treating the
+fingerprint as a player predicate.
+
+Findings:
+
+- `NativeCandidate26711.hpp` binds the exact device Build ID and SHA-256,
+  and contains seven primary bindings. Six correspond to the renderer/tick/
+  tessellator/mesh candidate addresses already audited for Player-Beam.
+  Its seventh binding is at RVA `0x902bccc`, not the Player-Beam
+  `ClientInstanceGetLocalPlayer` candidate at `0x090d801c`.
+- The same profile separately defines `actorLayout` at RVA
+  `0xf5b2d18`, with an exact instruction fingerprint. In
+  `WorldLyrics3D.hpp`, the 1.26.71.1 preflight requires that fingerprint,
+  along with render-coordinate, tessellator-context, water-layout and
+  material ABI checks, before proceeding to install its tick/render hooks.
+- This shows that another native project treats this exact-build
+  actor-adjacent code site as a necessary compatibility guard. It does not
+  identify that site as `ActorIsPlayer`, prove a player enumeration API,
+  or establish the nearby-actor result's element type or destruction path.
+- The reference profile's 1.26.71.1 profile inherits renderer/player,
+  camera, tessellator, rotation and level offsets from its 1.26.70.3 base.
+  The source explicitly verifies some additional 1.26.71.1-specific
+  actor/world/material sites, but inheritance is not independent proof of
+  every inherited field offset.
+
+This trace is useful for narrowing the exact-build comparison, but it does
+not close Player-Beam's runtime blockers. In particular, do not substitute
+RVA `0xf5b2d18` or `0x902bccc` for the unresolved player predicate or
+local-player accessor without tracing their full callers and data flow.
+No runtime code, signature, Build ID gate, hook, or config default was
+changed.
+
+Pinned references:
+- `https://github.com/TerserahGw/levimusic-android/blob/e1d6ea5cf2f01ce2d30ff804e066d99a1a873660/src/NativeCandidate26711.hpp`
+- `https://github.com/TerserahGw/levimusic-android/blob/e1d6ea5cf2f01ce2d30ff804e066d99a1a873660/src/WorldLyrics3D.hpp`
