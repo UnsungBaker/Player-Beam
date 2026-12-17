@@ -366,3 +366,47 @@ gate expects the older Build ID. The target-specific fingerprint header
 remains research-only. No runtime code was enabled or changed in this pass;
 the safety gate remains closed until the player-identification, actor-query
 ownership, hook callback, and renderer/object-layout contracts are proven.
+
+
+## Package workflow #180 and fail-closed regression test (2026-12-17)
+
+The package workflow for the research update completed successfully on its
+second attempt:
+[workflow run #180](https://github.com/UnsungBaker/Player-Beam/actions/runs/50146735819).
+The initial attempt failed during Android build-tools installation; the
+rerun completed all steps, including geometry tests, signature-scanner tests,
+Android SDK/build-tools setup, package compilation, and artifact upload.
+
+The resulting `player-beam` artifact is ID `17160886362`, size 471,451
+bytes, SHA-256
+`ac41cefad52dbefc1a95657b3dc6a1fb9d50f47eaabf1690a284e56734ab5056`.
+This is a successful build/package result only, not proof of in-game runtime
+compatibility.
+
+A new `RuntimeCompatibilityGateTests.cpp` regression test was added. It
+asserts at compile time that the expected runtime Build ID has not been
+changed to the unverified 1.26.71.1 Build ID, while checking that the
+target-specific research fingerprints remain present. The build workflow
+runs this test before Android packaging. This makes accidental opening of
+the target gate fail CI until the test is deliberately revised after the
+ABI audit is complete.
+
+## Runtime-source review after workflow #180
+
+The current `WorldRenderer.cpp` still depends on unverified target contracts:
+the tick detour treats its argument as a player, the nearby-query result is
+interpreted as a three-pointer vector and released with `_ZdlPv`, and the
+renderer path dereferences fixed actor, camera, material, tessellator, and
+shader-color offsets. The source also resolves the legacy signature set,
+not the target-specific research header. The exact-build fingerprints are
+therefore not sufficient to activate the renderer.
+
+The source review also found that the build manifest still advertises
+Minecraft `1.26.70`; this metadata has intentionally not been changed to
+`1.26.71.1` while runtime support remains unverified. No runtime hooks,
+actor enumeration, offsets, or version gate were changed in this pass.
+
+The next implementation work remains target-specific ABI validation:
+identify a reliable local-player source and player classification mechanism,
+prove actor-query return ownership, validate hook callback prototypes and
+relocation safety, and verify renderer/object layouts in the exact target ELF.
