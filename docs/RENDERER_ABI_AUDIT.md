@@ -1493,3 +1493,54 @@ the exact 1.26.71.1 binary. The external 1.26.71.1 profile's inherited
 layout fields do not independently prove this complete component chain.
 Keep the exact-build runtime gate closed pending target-specific data-flow
 confirmation.
+
+
+## CI rebuild #137 and external tick-hook scope check (2026-12-17)
+
+The documentation-only AABB audit update at commit
+`a0bdf8ae83e95af5d532ed63985f21c63b003202` triggered workflow
+`50061833997` and completed successfully.
+
+Workflow: https://github.com/UnsungBaker/Player-Beam/actions/runs/50061833997
+
+The build job reports:
+- Player-box geometry tests: passed.
+- Signature scanner tests: passed.
+- Android SDK/build-tools setup: passed.
+- ARM package build: passed.
+- Artifact upload: passed.
+- Release publishing: skipped (not a release run).
+
+Artifact:
+- ID: `17120012432`
+- Name: `player-beam`
+- Size: 471,451 bytes
+- SHA-256: `e8f7462636394ba95e1adc0069e07f37c5a278c2995946a7fe22095696eab75e`
+- Expires: 2027-03-17
+- Download: https://github.com/UnsungBaker/Player-Beam/actions/runs/50061833997/artifacts/17120012432
+
+This verifies the branch still compiles, passes its existing tests, and
+packages. It does not verify in-game hook behavior or exact-build ABI.
+
+### Recheck of the independent 1.26.71.1 tick-hook implementation
+
+At the pinned external commit
+`TerserahGw/levimusic-android@e1d6ea5cf2f01ce2d30ff804e066d99a1a873660`,
+the 1.26.71.1 profile uses the same generic `TickFn=void(*)(void*)`
+and a `tickHook(void* player)` that calls the original function before
+reading the supplied object's rotation, state vector, world, and ECS
+fields. Its exact-profile preflight also checks the `actorLayout`
+fingerprint at RVA `0xf5b2d18`.
+
+This is useful independent evidence that another project treats its
+tick-hook argument as a player-like object on this build. It still does
+not establish that the callback is exclusive to the local player, does
+not identify an `ActorIsPlayer` predicate, and does not provide
+multi-player enumeration. That project's 1.26.71.1 implementation
+therefore cannot close Player-Beam's local-player identity or
+all-player enumeration blockers.
+
+No runtime source, signature, Build ID gate, hook, or config default
+was changed. Keep the 1.26.71.1 runtime path fail-closed and disabled
+until target-specific actor identity, nearby-result ownership, and
+renderer/hook ABI contracts are independently established.
