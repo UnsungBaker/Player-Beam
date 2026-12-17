@@ -11,7 +11,7 @@ import struct
 import sys
 from pathlib import Path
 
-HEADER = Path("src/mod/GameSignatures.h")
+HEADERS = (\n    Path("src/mod/GameSignatures.h"),\n    Path("src/mod/GameSignatures_1_26_71_1.h"),\n)
 ELF_HEADER = struct.Struct("<16sHHIQQQIHHHHHH")
 PROGRAM_HEADER = struct.Struct("<IIQQQQQQ")
 
