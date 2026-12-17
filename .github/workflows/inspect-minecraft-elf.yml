@@ -48,9 +48,9 @@ jobs:
             echo "Build ID: $(readelf -n "$BINARY" | awk '/Build ID:/ {print $3; exit}')"
             while read -r name address; do
               echo
-              echo "=== $name at $address (96-byte window) ==="
+              echo "=== $name at $address (512-byte window; entry not yet proven) ==="
               start=$((address))
-              stop=$((start + 96))
+              stop=$((start + 512))
               llvm-objdump -d --start-address="$start" --stop-address="$stop" "$BINARY"
             done <<'CANDIDATES'
           RenderLevel 0x0ad69980
