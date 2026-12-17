@@ -7,7 +7,8 @@ on:
       - prototype/player-boxes
     paths:
       - ".github/workflows/inspect-minecraft-elf.yml"
-      - "scripts/elf_pattern_scan.py"\n      - "scripts/elf_branch_refs.py"
+      - "scripts/elf_pattern_scan.py"
+      - "scripts/elf_branch_refs.py"
       - "src/mod/GameSignatures.h"
       - "docs/BINARY_COMPATIBILITY.md"
 
@@ -64,6 +65,15 @@ jobs:
           CANDIDATES
           } | tee "$REPORT"
 
+      - name: Inspect nearby-actor routine with extended window
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          llvm-objdump -d --start-address=0x0f5b5c50 --stop-address=0x0f5b6c50 "$BINARY" | tee "$RUNNER_TEMP/actor-fetch-extended.txt"
+
+      - name: Find direct branches to candidate addresses
+        run: python3 scripts/elf_branch_refs.py "$RUNNER_TEMP/libminecraftpe.so" | tee "$RUNNER_TEMP/branch-references.txt"
+
       - name: Inspect hash and ELF metadata
         run: |
           set -euo pipefail
@@ -88,6 +98,8 @@ jobs:
           name: minecraft-elf-report
           path: |
             ${{ runner.temp }}/elf-report.txt
-            ${{ runner.temp }}/disassembly-report.txt\n            ${{ runner.temp }}/actor-fetch-extended.txt\n            ${{ runner.temp }}/branch-references.txt
+            ${{ runner.temp }}/disassembly-report.txt
+            ${{ runner.temp }}/actor-fetch-extended.txt
+            ${{ runner.temp }}/branch-references.txt
           if-no-files-found: error
           retention-days: 7
