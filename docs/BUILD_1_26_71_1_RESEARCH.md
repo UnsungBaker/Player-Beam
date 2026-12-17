@@ -78,3 +78,42 @@ changes. Before scanning, it asserts both the expected GNU Build ID and SHA-256
 for the supplied 1.26.71.1 ELF. This is a target-selection guard, not a
 provenance investigation. The workflow still reports static candidates only;
 it does not authorize runtime hooks.
+
+
+## Supplied target ELF inspection results (2026-12-17)
+
+The inspection workflow completed successfully on the supplied binary. Its
+SHA-256 and GNU Build ID matched the expected target values above. The static
+scanner reported one aligned byte match for each of the six exact-profile
+renderer/tick fingerprints and for the MaterialGroupCommon binding.
+
+The legacy candidate scan also reported unique aligned matches for
+ActorIsPlayer at RVA `0x0f5909e0`, ClientInstanceGetLocalPlayer at
+`0x090d801c`, and ActorFetchNearbyActorsSorted at `0x0f5b5c50`.
+The cross-version LevelGetRuntimeActorList pattern also matched once at
+`0x0fc5dd54`. These are byte-pattern results only. In particular, the
+cross-version match is not yet identified as the target method, and the
+legacy actor-predicate label is not yet independently established by its
+call-site semantics.
+
+The static branch scan found 71 direct calls to the ActorIsPlayer candidate
+and seven direct references to the nearby-actor candidate. It found two
+direct calls to RenderLevel, 62 to TessellatorBegin, 102 to
+TessellatorColor, 162 to TessellatorVertex, and 19 to
+MeshHelpersRenderMeshImmediately2. No direct B/BL references to NormalTick
+were found; indirect calls remain possible. The local-player candidate and
+material binding still require function-boundary and call-site interpretation.
+
+The nearby-actor routine's disassembly uses an AArch64 indirect-result
+register (`x8`) and builds 16-byte records containing an actor pointer and a
+floating-point distance value. This is consistent with a vector-like return,
+but the precise C++ type, allocator/deallocator contract, and ownership at
+all call sites remain unproven. Do not adopt the old-build std::vector
+declaration or release its storage manually until that contract is confirmed.
+
+A follow-up CI pass now disassembles the cross-version actor-list candidate
+and gathers its direct callers. The candidate remains explicitly marked
+cross-version; its match alone must not be used to enable full-world player
+enumeration.
+
+Inspection artifact: [workflow run 50086849820](https://github.com/UnsungBaker/Player-Beam/actions/runs/50086849820).
