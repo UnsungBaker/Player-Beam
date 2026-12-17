@@ -968,3 +968,47 @@ would overstate the evidence.
 No runtime source, Build ID gate, hook, or config default was changed. The
 1.26.71.1 profile remains blocked from installation/testing until those
 contracts are independently established.
+
+
+
+## Recheck of exact-build reference preflight and successful CI (2026-12-17)
+
+The latest Player-Beam build workflow, run `50047632048` for commit
+`947596c2b5fada0add0c515306aaa022d48c6949`, completed successfully.
+Its single build job reports successful geometry tests, signature-scanner
+tests, Android build-tools setup, package build, and artifact upload.
+Artifact ID: `17114125392`; SHA-256:
+`5c362aee77faf859340e9f4bb7465e871c287a98d85a06b65013636f198ffb23`.
+This is build/test evidence only, not a runtime compatibility result.
+
+A final targeted read of `WorldLyrics3D.hpp` in the independent
+`TerserahGw/levimusic-android` reference at commit
+`e1d6ea5cf2f01ce2d30ff804e066d99a1a873660` clarifies the role of its
+1.26.71.1 `actorLayout` fingerprint:
+
+- The exact-build preflight checks `actorLayout` together with render,
+  tessellator, water-layout, constructor, material lookup/map/use, and
+  deletion fingerprints before installing hooks.
+- The profile then installs its tick and render hooks. The inspected
+  `tickHook(void* player)` treats the hook argument as the player candidate
+  and reads position, rotation, world and ECS-related fields; it does not
+  enumerate nearby actors or call an `ActorIsPlayer` predicate.
+- Therefore, this reference demonstrates a separate exact-build guard and
+  a tick-argument-based player observation strategy. It does not prove that
+  Player-Beam's `0xf5909e0` candidate is a player predicate, that the
+  nearby-actor API returns the assumed vector, or that its result can be
+  freed with the currently selected deallocator.
+- Its exact-build profile also reuses inherited object offsets from the
+  1.26.70.3 header, so this does not independently validate all those fields
+  for 1.26.71.1.
+
+No runtime code, signature, Build ID gate, hook, or config default changed.
+The target remains deliberately fail-closed: the local scanner expects the
+1.26.70.3 Build ID, and the unresolved 1.26.71.1 actor identification,
+container ownership, component layout, and hook ABI contracts remain
+blocking issues.
+
+References:
+- `https://github.com/TerserahGw/levimusic-android/blob/e1d6ea5cf2f01ce2d30ff804e066d99a1a873660/src/WorldLyrics3D.hpp`
+- `https://github.com/TerserahGw/levimusic-android/blob/e1d6ea5cf2f01ce2d30ff804e066d99a1a873660/src/NativeCandidate26711.hpp`
+- `https://github.com/UnsungBaker/Player-Beam/actions/runs/50047632048`
