@@ -197,3 +197,56 @@ allocation/deallocation contract remains unresolved.
 No runtime hooks, function-pointer declarations, Build ID gates, or config
 defaults were changed after this pass. The 1.26.71.1 device profile remains
 **not approved for installation/testing**.
+
+
+## Full nearby-actor window and direct-call scan (2026-12-17)
+
+Inspection workflow:
+- Run: https://github.com/UnsungBaker/Player-Beam/actions/runs/49942857772
+- Inspected commit: `2dcde59d047fd14b1df641ff0622dfc73161ef44`
+- Artifact ID: `17066531853` (`minecraft-elf-report`)
+- Artifact SHA-256: `57602f5e970a9f5b399a5317559f615f2c3b56f1c323df4b5f8594de2f58fd94`
+- The embedded library identity still matches the exact device binary (same SHA-256 and Build ID above).
+- The 4 KB disassembly window around `0x0f5b5c50` includes the full visible routine body and its cleanup/return paths.
+
+### Nearby-actor candidate: stronger ownership evidence, still not a safe wrapper
+
+The expanded body provides substantially more information than the earlier 512-byte excerpt:
+
+- The candidate initializes a three-pointer output object through the saved `x8` address, consistent with an AArch64 C++ indirect-result object.
+- It receives a collection through an indirect virtual call, then iterates actor-like pointers. The loop reads a three-float position-like value through each actor at `+0x230`, computes squared distance values, and writes 16-byte records into a temporary/result buffer.
+- The growth path calls `_Znwm`, copies existing 16-byte records with `memcpy`, initializes additional storage with `memset`, and releases replaced storage through `_ZdlPv`.
+- The function later calls a helper at `0x0f5b6c78` with the buffer bounds and ordering-related arguments, consistent with a sorting/finalization stage. Its precise type and contract still need separate analysis.
+- The cleanup paths release temporary storage, while the returned three-pointer object is written through the hidden result address. This supports a value-returning dynamic container interpretation, not a borrowed pointer.
+
+This is not yet enough to safely keep the current `NativeActorVector` wrapper. The exact element type, whether the output is a standard-library vector or a compatible custom container, the lifetime of the returned allocation, and the correct destructor/allocator pairing must be verified at callers. The current `BufferGuard` assumption remains unapproved.
+
+### Direct branch-reference scan
+
+The new ELF scanner found these direct AArch64 B/BL references to the candidate addresses:
+
+| Candidate | Direct references |
+|---|---:|
+| `RenderLevel` | 2 |
+| `NormalTick` | 0 |
+| `TessellatorBegin` | 62 |
+| `TessellatorColor` | 102 |
+| `TessellatorVertex` | 162 |
+| `MeshHelpersRenderMeshImmediately2` | 19 |
+| `ActorIsPlayer` | 71 |
+| `ActorFetchNearbyActorsSorted` | 7 |
+
+The zero direct references for `NormalTick` is a warning: it may be called indirectly, or the matched address may not be the expected function entry. It must not be hooked based only on the current signature. The nonzero counts are useful leads, not proof of semantics or ABI. The scanner explicitly cannot see indirect calls, vtable dispatch, or function-pointer calls.
+
+### Updated blockers and next work
+
+1. Trace at least one relevant caller of the nearby-actor routine and identify the returned container's concrete type and destruction path before changing `BufferGuard`.
+2. Inspect the helper at `0x0f5b6c78` and the nearby-actor callers to confirm sort semantics, element stride, and ownership.
+3. Resolve why `NormalTick` has no direct branch references; inspect its signature match, entry boundary, and indirect-call possibilities.
+4. Disassemble caller windows for the renderer/tessellator candidates and validate the register setup against the declarations in `WorldRenderer.cpp`.
+5. Continue proving actor component layouts and renderer/material offsets independently.
+
+No hook, function-pointer declaration, expected Build ID, or runtime default was changed. The target profile remains **not approved for installation/testing**.
+
+Build workflow for this commit is still running at the time of this report:
+https://github.com/UnsungBaker/Player-Beam/actions/runs/49942857785
