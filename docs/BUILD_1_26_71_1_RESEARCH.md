@@ -218,3 +218,20 @@ produced artifact `player-beam` (ID `17136085971`, SHA-256
 `123f0a9859456db675017728d2e218b83dfab671a1c91bbb4e1b0b810c390c2c`).
 This confirms packaging and CI tests only; it does not establish runtime ABI
 compatibility.
+
+
+## Latest package CI confirmation (2026-12-17, workflow run #174)
+
+The build workflow was rerun for commit `55f4efce238a69cb040417fdea8091d557d30227`
+(`research: reclassify target actor predicate candidate`) and completed
+successfully: [workflow run 50095769869](https://github.com/UnsungBaker/Player-Beam/actions/runs/50095769869).
+The geometry tests, signature-scanner tests, Android build setup, package
+build, and artifact upload all passed. The uploaded `player-beam` artifact is
+ID `17134754144`, SHA-256
+`7577daa315f2cdefe012ad539cb34748e91bb00437aee30c5e17cdd602fd97bd`.
+
+This is the latest successful package artifact for the current branch head at
+the time of this audit. It still proves compilation, tests, and packaging only;
+it does not validate the 1.26.71.1 runtime ABI, actor enumeration, hook
+prototypes, or renderer object layouts. The runtime Build ID gate remains
+closed and no device test should be attempted with this build.
