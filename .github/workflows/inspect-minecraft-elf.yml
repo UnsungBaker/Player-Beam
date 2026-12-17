@@ -10,6 +10,7 @@ on:
       - "scripts/elf_pattern_scan.py"
       - "scripts/elf_branch_refs.py"
       - "src/mod/GameSignatures.h"
+      - "src/mod/GameSignatures_1_26_71_1.h"
       - "docs/BINARY_COMPATIBILITY.md"
 
 permissions:
