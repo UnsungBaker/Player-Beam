@@ -53,9 +53,10 @@ than searching for another copy of the binary.
 A target-specific fingerprint header,
 `src/mod/GameSignatures_1_26_71_1.h`, now records the six renderer/tick
 function byte sequences and the seventh primary binding from the public
-1.26.71.1 profile. The seventh binding is deliberately named
-`TargetProfileBinding7`: its semantic identity has not been established and
-it is not treated as an actor predicate or actor-list function.
+1.26.71.1 profile. The seventh binding is `MaterialGroupCommon`, following the public profile's
+symbol naming. Its semantic identity in the supplied target ELF still requires
+independent disassembly review; it is not treated as an actor predicate or
+actor-list function.
 
 The ELF scan script now scans both the legacy candidate signatures and the
 new exact-build fingerprints. It also includes a clearly labeled
