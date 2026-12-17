@@ -172,3 +172,24 @@ The build workflow's concurrency policy was changed from
 `cancel-in-progress: true` to `false` so rapid commits no longer cancel an
 in-progress build in the same ref group. The first build for this change is
 being tracked separately; no result is assumed until the workflow completes.
+
+
+## Runtime wiring audit (2026-12-17)
+
+A source-level audit confirms that the new
+`GameSignatures_1_26_71_1.h` header is currently **research data only** and is
+not included by the runtime renderer. `WorldRenderer.cpp` still resolves the
+eight legacy patterns from `GameSignatures.h` (including the unverified
+actor predicate and nearby-actor function), while `GameSignatureScanner.h`
+continues to require the older Build ID
+`c49cfa3e05869104c8915406b8865945b9d9c8a7`. The runtime therefore rejects
+the 1.26.71.1 target before installing hooks. This is intentional protection,
+not a missing one-line version update.
+
+The renderer also assumes a by-value three-pointer nearby-actor container,
+releases its storage through `_ZdlPv`, and reads actor component pointers at
+fixed offsets. These assumptions have not been established for the target ELF.
+The exact-build header must not be wired into the hook path until function
+entry boundaries, callback prototypes, container ownership, actor filtering,
+and object layouts have been independently checked. No runtime compatibility
+claim is made by the successful packaging workflow.
