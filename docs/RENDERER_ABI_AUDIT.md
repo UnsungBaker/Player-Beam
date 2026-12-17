@@ -1189,3 +1189,49 @@ device testing.
    arguments against exact target call sites.
 4. Inspect hook prologues and detour relocation requirements before enabling
    any 1.26.71.1 runtime hook.
+
+
+## CI rebuild #131 and exact binary provenance check (2026-12-17)
+
+Workflow run `50052431609` tested commit
+`47dea7c8397f490a0c1902c9a542a7fe9b80e919` and completed successfully.
+The build job reports:
+- Player-box geometry tests: passed.
+- Signature scanner tests: passed.
+- Android SDK setup: passed.
+- Android build-tools installation: passed.
+- ARM package build: passed.
+- Artifact upload: passed.
+- Release publishing: skipped (not a release run).
+
+Workflow: https://github.com/UnsungBaker/Player-Beam/actions/runs/50052431609
+
+Artifact:
+- ID: `17116910271`
+- Name: `player-beam`
+- Size: 471,497 bytes
+- SHA-256: `dee3f0743caf99990b7d1a30c735f6e86c735fe1759f9a42b97024edfafa6f87`
+
+The repository's `binary-test2` release still contains the supplied
+`libminecraftpe.so` asset (340,430,632 bytes), with SHA-256
+`7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329`.
+This matches the exact 1.26.71.1 device binary fingerprint already recorded
+in this audit. The asset is available as release provenance, but this check
+did not disassemble or independently validate its native call sites.
+
+A fresh source check of `GameSignatures.h`, `GameSignatureScanner.h`,
+`WorldRenderer.cpp`, and `MyMod.cpp` confirms:
+- the active Build ID gate still expects the older
+  `c49cfa3e05869104c8915406b8865945b9d9c8a7`;
+- the signature comments still identify the patterns as 1.26.70-era
+  candidates;
+- the config remains disabled by default;
+- no 1.26.71.1 profile or runtime hook was enabled by this CI result.
+
+The successful build proves compilation, the current automated tests, and
+package generation only. It does not prove runtime compatibility with
+1.26.71.1. Keep the exact-build gate and disabled default unchanged until
+the actor identity/enumeration, nearby-result ownership, component layouts,
+renderer arguments, and detour ABI/prologue contracts are verified.
+
+No runtime source, signature, Build ID gate, hook, or config default changed.
