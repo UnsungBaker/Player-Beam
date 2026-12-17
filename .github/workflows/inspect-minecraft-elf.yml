@@ -32,6 +32,19 @@ jobs:
             --output "$RUNNER_TEMP/libminecraftpe.so"
           ls -lh "$RUNNER_TEMP/libminecraftpe.so"
 
+      - name: Assert supplied 1.26.71.1 target identity
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          EXPECTED_SHA256="7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          EXPECTED_BUILD_ID="fe42af0577971740c92ff18cd32978ef4287d824"
+          ACTUAL_SHA256="$(sha256sum "$BINARY" | awk '{print $1}')"
+          ACTUAL_BUILD_ID="$(readelf -n "$BINARY" | awk '/Build ID:/ {print $3; exit}')"
+          echo "SHA-256: $ACTUAL_SHA256"
+          echo "Build ID: $ACTUAL_BUILD_ID"
+          test "$ACTUAL_SHA256" = "$EXPECTED_SHA256"
+          test "$ACTUAL_BUILD_ID" = "$EXPECTED_BUILD_ID"
+
       - name: Scan existing signatures in executable segments
         run: python3 scripts/elf_pattern_scan.py "$RUNNER_TEMP/libminecraftpe.so" | tee "$RUNNER_TEMP/signature-scan.txt"
 
