@@ -35,6 +35,11 @@ jobs:
           c++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/SignatureScannerTests.cpp -o signature-scanner-tests
           ./signature-scanner-tests
 
+      - name: Verify 1.26.71.1 runtime gate remains closed
+        run: |
+          c++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/RuntimeCompatibilityGateTests.cpp -o runtime-compatibility-gate-tests
+          ./runtime-compatibility-gate-tests
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
