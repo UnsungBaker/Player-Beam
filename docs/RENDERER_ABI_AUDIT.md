@@ -1402,3 +1402,67 @@ No runtime source, signature, Build ID gate, hook, or config default changed.
 The 1.26.71.1 path remains blocked and fail-closed. Do not install or
 device-test with runtime hooks enabled until the native contracts listed
 above are verified.
+
+
+## CI rebuild #134 and renewed exact-profile cross-check (2026-12-17)
+
+Workflow run `50056292733` tested the documentation update at branch head
+`9619a37a538c05c27925f97eddaf687a69ac3cd1` and completed successfully.
+The build job reports:
+- Player-box geometry tests: passed.
+- Signature scanner tests: passed.
+- Android SDK/build-tools setup: passed.
+- ARM package build: passed.
+- Artifact upload: passed.
+- Release publishing: skipped (not a release run).
+
+Workflow: https://github.com/UnsungBaker/Player-Beam/actions/runs/50056292733
+
+This confirms compilation, the existing automated tests, and package generation
+for the current branch. It is not runtime compatibility evidence.
+
+### Additional inspection of the independent 1.26.71.1 profile
+
+Re-read the pinned `NativeCandidate26711.hpp`,
+`NativeCandidate26703.hpp`, and `WorldLyrics3D.hpp` from
+`TerserahGw/levimusic-android@e1d6ea5cf2f01ce2d30ff804e066d99a1a873660`.
+
+The 1.26.71.1 profile confirms the exact target Build ID and SHA-256 already
+recorded above. Its seven primary bindings include the relocated tick,
+render, tessellator, mesh-submission, and an additional function at RVA
+`0x902bccc`. That seventh binding is not labeled as Player-Beam's
+`ActorIsPlayer` predicate and cannot be substituted for it.
+
+The profile also contains an `actorLayout` fingerprint at RVA
+`0xf5b2d18`. This is a useful exact-build preflight fingerprint, but the
+profile does not identify it as an is-player function, nor does the
+fingerprint alone establish Player-Beam's actor/AABB pointer chain or
+container ownership. The shared state-vector offset `0x230` is inherited
+from the 1.26.70.3 base profile, rather than independently re-derived in
+that 1.26.71.1 header.
+
+### Further source-level concern
+
+In the active `readActorAabb` implementation, the pointer read from
+`actor + 0x230` is stored as `componentBase` and only checked for
+plausibility; the AABB read then uses a separate pointer from
+`actor + 0x238`. This may match an engine layout, but the current audit
+does not yet have exact 1.26.71.1 caller/data-flow evidence proving that
+interpretation. Keep both accesses disabled behind the existing
+fail-closed runtime gate until the actual component lookup path is traced.
+
+No runtime source, signatures, Build ID gate, hook, or config default changed.
+The active signature table still describes 1.26.70-era candidates and the
+scanner still expects the 1.26.70.3 Build ID. Do not install or device-test
+with hooks enabled on 1.26.71.1.
+
+### Remaining blocking work
+
+1. Disassemble the exact target callers/data flow for actor identity and
+   component/AABB retrieval.
+2. Establish the nearby-actor return type, allocation provenance, and
+   destruction contract from the target ELF.
+3. Verify the render callback arguments and both hook prologues/relocation
+   requirements.
+4. Only then add an exact 1.26.71.1 profile with independent fingerprints
+   and enable a runtime test path.
