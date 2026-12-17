@@ -477,3 +477,31 @@ remaining Player-Beam-specific contracts are established. The old profile
 must not be treated as a fallback for the 1.26.71.1 binary.
 
 No runtime code or gate was changed in this documentation update.
+
+
+## Details of the independent 1.26.71.1 runtime gate (2026-12-17)
+
+A focused read of the independent implementation's profile-selection and
+renderer-preparation path adds several concrete requirements to the porting
+audit:
+
+- It selects the 1.26.71.1 profile from the loaded ELF GNU Build ID, rather
+  than treating a set of matching wildcard signatures as version identity.
+- Before comparing each profile fingerprint, it verifies that the full byte
+  range lies inside a readable/executable PT_LOAD segment of the loaded
+  library. The Player-Beam scanner currently resolves unique patterns but
+  does not provide this same exact-RVA profile gate.
+- After selecting the profile, it checks additional exact-RVA fingerprints
+  for renderer coordinates, tessellator context, actor layout (RVA
+  `0x0f5b2d18`), water layout, material construction/lookup/use, and related
+  dispatch/destruction paths. It also checks that the material-group pointer
+  equals the expected global. A failed check rejects the renderer binding.
+- The actor-layout fingerprint is evidence that a specific code region is
+  expected for that build; it does not, by itself, identify Player-Beam's
+  actor predicate, prove the AABB pointer chain, or establish ownership of
+  the nearby-actor vector returned at `0x0f5b5c50`.
+
+This comparison is a validation checklist, not permission to copy the other
+project's function pointers or enable hooks. Player-Beam still needs its own
+proof for each native read, call, and allocation lifetime. No runtime code,
+Build ID constant, hook, or default setting was changed by this note.
