@@ -2352,3 +2352,32 @@ This does not identify the correct material function or resolve the
 callee contract from the renderer's material access/call sites. No runtime
 source, signature, hook, or Build ID gate was changed. The 1.26.71.1 runtime
 profile remains fail-closed.
+
+
+## Post-audit package build and runtime-profile wiring check (2026-12-17)
+
+The documentation-only material-candidate rejection commit
+`6c3303c9b12da31822449c30849357d1b0ee7ceb` was followed by successful
+package workflow run #200:
+https://github.com/UnsungBaker/Player-Beam/actions/runs/50166603546
+
+The geometry tests, signature-scanner tests, and the explicit
+`1.26.71.1 runtime gate remains closed` test all passed. Android package
+compilation and artifact upload also passed. Artifact ID:
+`17166718644`; SHA-256:
+`e07542b3784d4257b789137409f7d5894a488d98ab5f224e92994a4fe1980b42`.
+This is a package/CI result only, not a runtime test.
+
+A source wiring check confirms that `src/mod/GameSignatures_1_26_71_1.h`
+contains target-specific fingerprints but is not included by the current
+`WorldRenderer.cpp`. The active runtime path still includes the legacy
+`GameSignatures.h`, resolves its eight legacy patterns, and is guarded by
+the legacy Build ID in `GameSignatureScanner.h`. Therefore the target
+fingerprints remain research-only; they are not accidentally active, and
+the exact 1.26.71.1 binary continues to fail closed before hook installation.
+
+**Decision:** do not switch the runtime include, Build ID, or hook bindings
+as a mechanical follow-up. The target still lacks a proven local-player
+source and player predicate, and the render/tick callback ABI and material
+argument contract remain unresolved. No runtime code or compatibility gate
+was changed by this check.
