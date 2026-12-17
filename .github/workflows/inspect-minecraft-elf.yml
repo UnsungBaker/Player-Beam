@@ -62,11 +62,11 @@ jobs:
           MeshHelpersRenderMeshImmediately2 0x0ad31764
           ActorIsPlayer 0x0f5909e0
           ActorFetchNearbyActorsSorted 0x0f5b5c50
-          TargetProfileBinding7 0x0902bccc
+          MaterialGroupCommon 0x0902bccc
           CANDIDATES
           } | tee "$REPORT"
 
-      - name: Inspect additional exact-build profile binding
+      - name: Inspect exact-build material-group binding
         run: |
           set -euo pipefail
           BINARY="$RUNNER_TEMP/libminecraftpe.so"
@@ -74,7 +74,7 @@ jobs:
           START=$((ADDRESS - 128))
           STOP=$((ADDRESS + 2048))
           {
-            echo "1.26.71.1 profile's seventh primary binding."
+            echo "1.26.71.1 profile's seventh primary binding, identified as MaterialGroupCommon."
             echo "This is a static candidate; its semantic identity and ABI are not assumed."
             llvm-objdump -d --start-address="$START" --stop-address="$STOP" "$BINARY"
           } | tee "$RUNNER_TEMP/target-profile-binding7.txt"
