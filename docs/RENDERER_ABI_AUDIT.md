@@ -1603,3 +1603,52 @@ preflight fingerprints, but it does not close the runtime blockers.
 No runtime source, signature table, Build ID gate, hook, or config default
 was changed. The 1.26.71.1 path remains fail-closed; do not install or
 device-test it with hooks enabled yet.
+
+
+## CI #140 and active runtime-gate/source audit (2026-12-17)
+
+Workflow run `50066062394` tested commit
+`02bfe63318788602d56ae6a98b6bdafa857caf61` and completed successfully.
+
+- Geometry tests: passed.
+- Signature scanner tests: passed.
+- Android SDK/build-tools setup: passed.
+- ARM package builds: passed.
+- Artifact upload: passed; release publishing was skipped.
+- Artifact ID: `17122134705`, name `player-beam`, 471,452 bytes.
+- SHA-256: `2341291e79887805d2aec1ff5a92c49941f06f9bca6a5c2872990c4aa99ee736`.
+- Expires: 2027-03-17.
+- Workflow: https://github.com/UnsungBaker/Player-Beam/actions/runs/50066062394
+- Artifact: https://github.com/UnsungBaker/Player-Beam/actions/runs/50066062394/artifacts/17122134705
+
+This verifies compilation, the existing automated tests, and package generation.
+It does not execute the mod in Minecraft or prove native ABI compatibility.
+
+### Fresh active-source inspection
+
+Re-read the current `MyMod.cpp`, `WorldRenderer.cpp`,
+`GameSignatureScanner.h`, `GameSignatures.h`,
+`GameSignatureScanner.cpp`, and `GameSignatureDiagnostics.cpp`.
+
+The source confirms the following:
+
+- `kExpectedGameBuildId` remains
+  `c49cfa3e05869104c8915406b8865945b9d9c8a7`, the 1.26.70.3 binary.
+  The supplied 1.26.71.1 binary remains rejected before signature scans
+  and hook installation.
+- The active signature comments explicitly identify the patterns as
+  1.26.70-era BedrockTools candidates, not a 1.26.71.1 profile.
+- The current tick detour still stores its callback argument as the
+  local-player snapshot after applying the unresolved player predicate.
+  The exact target callback's local-player exclusivity remains unproven.
+- The nearby-actor result is still interpreted as a three-pointer vector
+  of actor/distance records and released through `_ZdlPv`; target-specific
+  return layout and allocation ownership remain unproven.
+- The actor predicate, component/AABB data flow, render callback ABI,
+  tessellator/material/shader-color layouts, and hook-prologue relocation
+  still need exact-target validation.
+
+No runtime source, signature, Build ID gate, hook, or config default was
+changed. The 1.26.71.1 path remains fail-closed. Do not install or
+device-test this build with runtime hooks enabled until the remaining
+native contracts are established.
