@@ -682,3 +682,60 @@ container lifetime contract before any native hook can be enabled.
 Pinned references reviewed:
 - `https://github.com/TerserahGw/levimusic-android/blob/e1d6ea5cf2f01ce2d30ff804e066d99a1a873660/src/NativeCandidate26711.hpp`
 - `https://github.com/TerserahGw/levimusic-android/blob/e1d6ea5cf2f01ce2d30ff804e066d99a1a873660/scripts/audit_native_26711.py`
+
+
+## Player-Beam runtime source audit (2026-12-17)
+
+Reviewed the current implementations in `src/mod/WorldRenderer.cpp`,
+`src/mod/MyMod.cpp`, `src/mod/GameSignatureScanner.cpp`, and
+`src/mod/GameSignatures.h` after the 1.26.71.1 reference review.
+
+Concrete blockers confirmed in the checked-in source:
+
+- `kExpectedGameBuildId` still names the older
+  `c49cfa3e05869104c8915406b8865945b9d9c8a7` binary. The user's
+  1.26.71.1 Build ID is different, so the existing gate correctly refuses
+  to install hooks. This must not be bypassed by changing only the string.
+- `NormalTick` is currently cast to `void (*)(void*)` and treated as an
+  actor-specific tick in `tickDetour`. The candidate address/fingerprint
+  does not yet prove that this function receives an Actor pointer or that
+  its callback ABI matches this typedef. Installing this hook before
+  call-site/virtual-dispatch analysis would risk invalid object reads.
+- `ActorIsPlayer` is called through `bool (*)(void*)`, but the candidate's
+  semantic meaning and exact return contract are still unresolved. A unique
+  byte-pattern match proves uniqueness of bytes, not the meaning or ABI of
+  the function.
+- `ActorFetchNearbyActorsSorted` is represented as a three-pointer vector
+  of `{actor, distanceSquared}` records. The source then releases
+  `actors.begin` through the dynamically resolved `_ZdlPv`. The exact
+  target's element layout, allocator/deallocator pairing, and ownership
+  transfer/destruction contract have not been proven. This release must
+  remain disabled until those facts are established.
+- `readActorAabb` reads both actor+0x230 and actor+0x238, but only uses the
+  second pointer. The source-reference comparison supports a plausible
+  component chain, yet the first read does not currently validate the
+  relationship between the state-vector component and the AABB component.
+  The exact 1.26.71.1 object layout and safe-read behavior still need proof.
+- Renderer/tessellator function pointer typedefs and the detour callback
+  prototypes are assigned from candidate addresses without target-specific
+  call-site proof. Matching instruction fingerprints do not establish
+  parameter order, hidden return parameters, register usage, or safe
+  trampoline relocation.
+
+The source audit found no basis for safely enabling the renderer on the
+recorded device. No runtime code, signatures, Build ID gate, or config
+defaults were changed. The red box appearance settings remain
+`#FF2020` and width `1.2`, with `enabled: false`.
+
+### CI result for the preceding documentation commit
+
+Commit `8bd4957fb71e0827c18d4e5e463cf6dc080e72f5` completed workflow
+run `50041641098` successfully. Its geometry tests, signature scanner
+tests, Android build/package step, and artifact upload all passed. The
+release-publishing step was skipped. This is a compile/package result only,
+not evidence of in-game runtime compatibility.
+
+Next work: obtain and inspect the exact target ELF, trace the candidate
+functions' callers and register/data flow, identify the real player
+enumeration source, and establish the vector's exact destruction contract
+before creating a dedicated 1.26.71.1 profile.
