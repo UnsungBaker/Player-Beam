@@ -315,3 +315,32 @@ local-player identity, memory ownership, or hook-trampoline behavior. No
 runtime code, signatures, offsets, hook targets, or Build ID gate changed.
 Keep the 1.26.71.1 runtime gate closed and do not install/test this build in
 Minecraft yet.
+
+
+## Follow-up disassembly review — local-player candidate boundary
+
+A closer read of the supplied target ELF disassembly shows that the
+128-byte pattern currently labelled
+`ClientInstanceGetLocalPlayer` at `0x90d801c` is not sufficient evidence
+of a local-player accessor. The first short routine reaches its return path
+around `0x90d8088`; after a return/padding instruction at `0x90d8090`, a
+different routine begins at `0x90d8094`. The candidate signature therefore
+extends across adjacent routine boundaries rather than identifying one
+verified getter body.
+
+The following routine uses an indirect virtual call at vtable offset
+`0x70`, then dispatches through another object's vtable offset `0x7a8`.
+That shape alone does not identify either method as a local-player getter,
+and it does not establish the receiver type, returned object's type, or
+lifetime. The candidate must not be used as a callable function or as a
+source of a vtable slot.
+
+This narrows the earlier research lead: the current candidate is a byte-pattern
+match, not a verified `ClientInstance::getLocalPlayer` implementation.
+The public LeviLamina interface remains architectural context only. Further
+work must identify the target object's concrete vtable and trace a
+client-owned local-player accessor from exact-build call sites before any
+runtime integration.
+
+No runtime source, signature set, offsets, hook targets, or Build ID gate
+were changed by this review. Keep the target runtime gate closed.
