@@ -78,3 +78,27 @@ the prior audited build. It does not establish that the hooks or renderer are
 safe or compatible with the supplied Minecraft 1.26.71.1 binary. Runtime
 compatibility remains blocked by the unverified target ABI and local-player
 identity described above.
+
+
+## Follow-up package audit — workflow #210
+
+The documentation commit `4a8d54a36ff6747725e2f72eed00df209fdab1a7`
+completed workflow #210 successfully:
+https://github.com/UnsungBaker/Player-Beam/actions/runs/50193299076
+
+The build job passed geometry tests, signature-scanner tests, the closed
+1.26.71.1 runtime-gate regression test, Android toolchain setup, both ABI
+package builds, and artifact upload. Release publishing was skipped because
+the workflow was triggered by a branch push.
+
+Artifact `player-beam` is ID `17179568910`, 471,495 bytes,
+SHA-256 `c2f1be903819887e71fa89973392fd92d438c0b1d3447f58d966d5ccbd476422`.
+The downloaded ZIP was inspected: ARM64 and ARMv7 packages are present.
+Their embedded native libraries have the same SHA-256 values as workflow #209:
+ARM64 `291284aa3d8d566b8ca3e6a7f86c2302fcc4fd3876d948305090a015720c3adf`,
+ARMv7 `943eeb9b5f749f0af418416a64acf393d334d1c0164268f89e3b0bca3c915703`.
+The package archive hashes differ, but the native library binaries are
+byte-identical to the previously audited package.
+
+This remains a build/package verification only. The 1.26.71.1 runtime gate
+stays closed; no hook, signature, offset, or ABI was approved by this build.
