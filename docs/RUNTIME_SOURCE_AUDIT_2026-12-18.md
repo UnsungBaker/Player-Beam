@@ -193,3 +193,39 @@ validate the 1.26.71.1 function identities, calling conventions, object
 layouts, local-player identity, or memory ownership. No runtime code,
 signatures, offsets, hook targets, or Build ID gate were changed. Do not
 install/test this build in Minecraft yet.
+
+
+## Follow-up package audit — workflows #214 and #215
+
+The documentation commits for workflows #214 and #215 both completed their
+GitHub Actions build jobs successfully:
+
+- Workflow #214: https://github.com/UnsungBaker/Player-Beam/actions/runs/50196763339
+- Workflow #215: https://github.com/UnsungBaker/Player-Beam/actions/runs/50196768427
+
+Both runs passed geometry tests, signature-scanner tests, the regression test
+that keeps the 1.26.71.1 runtime gate closed, Android toolchain setup, ARM64
+and ARMv7 package builds, and artifact upload. Release publishing was skipped
+because both runs were branch pushes.
+
+The uploaded ZIP artifacts were downloaded and inspected. Workflow #214
+artifact ID is `17183075812` (471,501 bytes; SHA-256
+`484bcdd3eef6193747c1753f0ea24f4cf7431a3ee21fe3dd997775c494f160b7`).
+Workflow #215 artifact ID is `17182637946` (471,500 bytes; SHA-256
+`1af2e6c16694c8e6c979f586aa38c74ca8e55a5b2d227b591e76af09ee4b523d`).
+
+Both archives contain ARM64 and ARMv7 `.levipack` packages with the expected
+manifest, icon, config, and native libraries. The embedded ARM64 library is
+934,360 bytes with SHA-256
+`291284aa3d8d566b8ca3e6a7f86c2302fcc4fd3876d948305090a015720c3adf`; the
+ARMv7 library is 505,328 bytes with SHA-256
+`943eeb9b5f749f0af418416a64acf393d334d1c0164268f89e3b0bca3c915703`.
+These are byte-identical to the native libraries inspected in earlier
+workflows. The package ZIP hashes differ, but the compiled native code does not.
+
+This is repeatable build/package evidence only. It does not validate the
+target function identities, calling conventions, object layouts, local-player
+identity, memory ownership, or hook trampoline behavior. No runtime code,
+signatures, offsets, hook targets, or Build ID gate were changed by these
+verification runs. Keep the 1.26.71.1 runtime gate closed and do not install
+or test this build in Minecraft yet.
