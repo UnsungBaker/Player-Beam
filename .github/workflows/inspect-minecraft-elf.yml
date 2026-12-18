@@ -28,7 +28,7 @@ jobs:
         run: |
           set -euo pipefail
           curl --location --fail --retry 3 \
-            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test2/libminecraftpe.so" \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
             --output "$RUNNER_TEMP/libminecraftpe.so"
           ls -lh "$RUNNER_TEMP/libminecraftpe.so"
 
@@ -44,6 +44,34 @@ jobs:
           echo "Build ID: $ACTUAL_BUILD_ID"
           test "$ACTUAL_SHA256" = "$EXPECTED_SHA256"
           test "$ACTUAL_BUILD_ID" = "$EXPECTED_BUILD_ID"
+
+      - name: Search ClientInstance RTTI and vtable metadata
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          REPORT="$RUNNER_TEMP/client-instance-rtti-vtable.txt"
+          {
+            echo "Target identity:"
+            sha256sum "$BINARY"
+            readelf -n "$BINARY" | grep -m 1 -E "Build ID:" || true
+            echo
+            echo "ELF sections relevant to RTTI/vtables:"
+            readelf -SW "$BINARY" | grep -Ei 'rodata|data.rel.ro|dynsym|dynstr|rela.dyn' || true
+            echo
+            echo "ClientInstance-related strings (file offsets):"
+            strings -a -t x "$BINARY" | grep -Ei 'ClientInstance|IClientInstance|LocalPlayerEntityGetter' || true
+            echo
+            echo "Dynamic/static symbol table matches:"
+            readelf -Ws "$BINARY" | grep -Ei 'ClientInstance|IClientInstance|LocalPlayerEntityGetter' || true
+            echo
+            echo "Relocations whose symbol/addend mentions ClientInstance:"
+            readelf -rW "$BINARY" | grep -Ei -C 2 'ClientInstance|IClientInstance|LocalPlayerEntityGetter' || true
+            echo
+            echo "Mangled Itanium RTTI/vtable names (raw byte search):"
+            for needle in '_ZTV14ClientInstance' '_ZTI14ClientInstance' '_ZTS14ClientInstance' '_ZTV15IClientInstance' '_ZTI15IClientInstance' '_ZTS15IClientInstance'; do
+              if grep -aobF "$needle" "$BINARY"; then :; else echo "$needle: not found"; fi
+            done
+          } | tee "$REPORT"
 
       - name: Scan existing signatures in executable segments
         run: python3 scripts/elf_pattern_scan.py "$RUNNER_TEMP/libminecraftpe.so" | tee "$RUNNER_TEMP/signature-scan.txt"
@@ -301,6 +329,7 @@ jobs:
             ${{ runner.temp }}/elf-report.txt
             ${{ runner.temp }}/signature-scan.txt
             ${{ runner.temp }}/local-player-disassembly.txt
+            ${{ runner.temp }}/client-instance-rtti-vtable.txt
             ${{ runner.temp }}/disassembly-report.txt
             ${{ runner.temp }}/actor-fetch-extended.txt
             ${{ runner.temp }}/actor-fetch-helper.txt
