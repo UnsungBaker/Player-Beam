@@ -50,3 +50,31 @@ hook trampoline behavior.
 No runtime code, signatures, offsets, hook targets, or Build ID gate were
 changed in this audit. Keep the 1.26.71.1 gate closed and hooks disabled until
 these contracts are established from the exact target ELF.
+
+
+## Follow-up package audit — workflow #209
+
+The documentation commit `9f6340869bdcc1ed500f0885a5492d6ec5c8d59e`
+also completed workflow #209 successfully:
+https://github.com/UnsungBaker/Player-Beam/actions/runs/50192350505
+
+All nine active steps passed, including geometry tests, signature scanner tests,
+the closed 1.26.71.1 runtime-gate regression test, Android toolchain setup,
+both ABI package builds, and artifact upload. Release publishing was skipped
+because this was a branch push, not a version tag.
+
+Artifact `player-beam` is ID `17180661202`, 471,502 bytes,
+SHA-256 `7ee073e2aa1a08d6e65294e02f7abb521f9c5facc5ab771396b31f27cb734476`.
+
+The ZIP was downloaded and inspected. It contains both ARM64 and ARMv7
+`.levipack` packages. The ARM64 package contains a 934,360-byte
+`libplayer_beam.so` with SHA-256
+`291284aa3d8d566b8ca3e6a7f86c2302fcc4fd3876d948305090a015720c3adf`;
+the ARMv7 library is 505,328 bytes. Both packages retain the expected
+defaults: disabled, red `#FF2020`, and box width 1.2.
+
+This confirms package contents and reproducible ARM64 library identity with
+the prior audited build. It does not establish that the hooks or renderer are
+safe or compatible with the supplied Minecraft 1.26.71.1 binary. Runtime
+compatibility remains blocked by the unverified target ABI and local-player
+identity described above.
