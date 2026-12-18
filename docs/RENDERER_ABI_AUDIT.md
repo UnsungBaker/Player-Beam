@@ -2692,3 +2692,61 @@ rendering, or compatibility with the supplied 1.26.71.1 library.
 No runtime code, signatures, offsets, hook targets, or Build ID gate were
 changed. The target 1.26.71.1 profile remains fail-closed and is not approved
 for in-game testing.
+
+
+## Callback semantics and nearby-container RAII cross-check (2026-12-18)
+
+A focused source-level inspection was made at the pinned BedrockTools commit
+`4e44324d215987e1bef5cbe249151c844b678d1d`, following the earlier
+cross-project comparison.
+
+### What the independent hook actually establishes
+
+In `src/core/GameHooks.cpp`, BedrockTools installs its detour on the
+`NormalTick` signature. Its detour:
+
+1. casts the incoming `actor` pointer to `sdk::Player*`;
+2. publishes `LocalPlayerPreTickEvent{player}`;
+3. calls the original tick function with the same pointer; and
+4. publishes `LocalPlayerTickEvent{player}`.
+
+The event declaration contains only a `Player*`; the detour shown does not
+check actor identity, compare against a ClientInstance local-player pointer,
+or filter invocations. The name `LocalPlayerTickEvent` therefore documents
+how BedrockTools treats this callback, but the source alone does **not** prove
+that the underlying `NormalTick` entry is dispatched exclusively for the
+local player. This is an important limit on the previous corroboration.
+
+The independent implementation does confirm that the same signature is
+used as a player-shaped tick callback and that its consumers treat the
+event's pointer as their local player. It does not close the exact-build
+dispatch question for Player-Beam. Do not remove the local-player identity
+guard from the investigation or enable the current snapshot logic on this
+evidence alone.
+
+### Nearby result wrapper details
+
+The same pinned source defines a 16-byte
+`DistanceSortedActor { Actor*, float distanceSquared }` record and a
+three-pointer `NativeVector` result. Its `NearbyActors` wrapper:
+
+- invokes the nearby query as a value-returning function;
+- exposes the range as a span;
+- deletes copy construction and copy assignment; and
+- releases `result.begin` through the `_ZdlPv` function in its destructor.
+
+This gives useful RAII and non-copyability precedent for Player-Beam's
+`BufferGuard`. Combined with the exact-target caller already identified at
+RVA `0x0f23e44c`, which passes the returned begin pointer to `_ZdlPv`,
+the allocator pairing is now strongly corroborated. The remaining check is
+the complete exact-target lifetime/cleanup path for the same call behavior,
+including whether the returned begin pointer can be null and whether any
+caller path transfers or destroys ownership differently. The external wrapper
+is corroboration, not a substitute for that target-binary audit.
+
+### Decision
+
+No runtime code, function signature, hook, offset, or Build ID gate was
+changed. Keep the 1.26.71.1 profile fail-closed until the tick dispatch/local
+identity, render ABI/material contract, object layouts, and hook trampoline
+behavior are proven for the exact target.
