@@ -214,11 +214,11 @@ jobs:
             python3 - "$BRANCHES" <<'PY'
           import re, sys
           text = open(sys.argv[1], encoding="utf-8").read()
-          match = re.search(r"^NearbyActorResultCleanup .*?(?=^[A-Za-z].*?:|\\Z)", text, re.M | re.S)
+          match = re.search(r"^NearbyActorResultCleanup .*?(?=^[A-Za-z].*?:|\Z)", text, re.M | re.S)
           if not match:
               print("No candidate entry found in branch-reference report.")
               raise SystemExit(0)
-          callers = re.findall(r"\\b(?:BL|B) from (0x[0-9a-fA-F]+)", match.group(0))
+          callers = re.findall(r"\b(?:BL|B) from (0x[0-9a-fA-F]+)", match.group(0))
           for caller in callers:
               print(caller)
           PY
@@ -235,9 +235,9 @@ jobs:
           done < <(python3 - "$BRANCHES" <<'PY'
           import re, sys
           text = open(sys.argv[1], encoding="utf-8").read()
-          match = re.search(r"^NearbyActorResultCleanup .*?(?=^[A-Za-z].*?:|\\Z)", text, re.M | re.S)
+          match = re.search(r"^NearbyActorResultCleanup .*?(?=^[A-Za-z].*?:|\Z)", text, re.M | re.S)
           if match:
-              for caller in re.findall(r"\\b(?:BL|B) from (0x[0-9a-fA-F]+)", match.group(0)):
+              for caller in re.findall(r"\b(?:BL|B) from (0x[0-9a-fA-F]+)", match.group(0)):
                   print(caller)
           PY
           )
