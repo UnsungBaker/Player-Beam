@@ -199,6 +199,49 @@ jobs:
             done
           } | tee "$RUNNER_TEMP/actor-fetch-caller-lifetimes.txt"
 
+      - name: Inspect nearby-result cleanup routine and callers
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          BRANCHES="$RUNNER_TEMP/branch-references.txt"
+          REPORT="$RUNNER_TEMP/nearby-result-cleanup.txt"
+          {
+            echo "Candidate cleanup routine at RVA 0x0d9d4294."
+            echo "Static disassembly only; this does not establish allocator identity or ABI."
+            llvm-objdump -d --start-address=0x0d9d4094 --stop-address=0x0d9d4494 "$BINARY"
+            echo
+            echo "Direct callers found by the AArch64 branch-reference scanner:"
+            python3 - "$BRANCHES" <<'PY'
+          import re, sys
+          text = open(sys.argv[1], encoding="utf-8").read()
+          match = re.search(r"^NearbyActorResultCleanup .*?(?=^[A-Za-z].*?:|\\Z)", text, re.M | re.S)
+          if not match:
+              print("No candidate entry found in branch-reference report.")
+              raise SystemExit(0)
+          callers = re.findall(r"\\b(?:BL|B) from (0x[0-9a-fA-F]+)", match.group(0))
+          for caller in callers:
+              print(caller)
+          PY
+          } | tee "$REPORT"
+          while read -r caller; do
+            [[ "$caller" =~ ^0x[0-9a-fA-F]+$ ]] || continue
+            start=$((caller - 96))
+            stop=$((caller + 128))
+            {
+              echo
+              echo "=== caller around $caller ==="
+              llvm-objdump -d --start-address="$start" --stop-address="$stop" "$BINARY"
+            } | tee -a "$REPORT"
+          done < <(python3 - "$BRANCHES" <<'PY'
+          import re, sys
+          text = open(sys.argv[1], encoding="utf-8").read()
+          match = re.search(r"^NearbyActorResultCleanup .*?(?=^[A-Za-z].*?:|\\Z)", text, re.M | re.S)
+          if match:
+              for caller in re.findall(r"\\b(?:BL|B) from (0x[0-9a-fA-F]+)", match.group(0)):
+                  print(caller)
+          PY
+          )
+
       - name: Inspect hash and ELF metadata
         run: |
           set -euo pipefail
@@ -234,5 +277,6 @@ jobs:
             ${{ runner.temp }}/actor-is-player-callers.txt
             ${{ runner.temp }}/target-profile-binding7.txt
             ${{ runner.temp }}/actor-fetch-caller-lifetimes.txt
+            ${{ runner.temp }}/nearby-result-cleanup.txt
           if-no-files-found: error
           retention-days: 7
