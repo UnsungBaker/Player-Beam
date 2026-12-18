@@ -9,6 +9,7 @@ on:
       - ".github/workflows/inspect-minecraft-elf.yml"
       - "scripts/elf_pattern_scan.py"
       - "scripts/elf_branch_refs.py"
+      - "scripts/elf_vtable_candidates.py"
       - "src/mod/GameSignatures.h"
       - "src/mod/GameSignatures_1_26_71_1.h"
       - "docs/BINARY_COMPATIBILITY.md"
@@ -72,6 +73,11 @@ jobs:
               if grep -aobF "$needle" "$BINARY"; then :; else echo "$needle: not found"; fi
             done
           } | tee "$REPORT"
+
+      - name: Find relocated function-pointer clusters
+        run: |
+          set -euo pipefail
+          python3 scripts/elf_vtable_candidates.py "$RUNNER_TEMP/libminecraftpe.so" --minimum 6 --limit 250 | tee "$RUNNER_TEMP/function-pointer-clusters.txt"
 
       - name: Scan existing signatures in executable segments
         run: python3 scripts/elf_pattern_scan.py "$RUNNER_TEMP/libminecraftpe.so" | tee "$RUNNER_TEMP/signature-scan.txt"
@@ -330,6 +336,7 @@ jobs:
             ${{ runner.temp }}/signature-scan.txt
             ${{ runner.temp }}/local-player-disassembly.txt
             ${{ runner.temp }}/client-instance-rtti-vtable.txt
+            ${{ runner.temp }}/function-pointer-clusters.txt
             ${{ runner.temp }}/disassembly-report.txt
             ${{ runner.temp }}/actor-fetch-extended.txt
             ${{ runner.temp }}/actor-fetch-helper.txt
