@@ -156,6 +156,24 @@ jobs:
           BINARY="$RUNNER_TEMP/libminecraftpe.so"
           llvm-objdump -d --start-address=0x0a4f8d0c --stop-address=0x0a4f9d0c "$BINARY" | tee "$RUNNER_TEMP/normal-tick-extended.txt"
 
+      - name: Trace NormalTick relocation and unwind metadata
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          REPORT="$RUNNER_TEMP/normal-tick-relocations.txt"
+          {
+            echo "Target candidate: RVA 0x0a4f8d0c"
+            echo "Dynamic relocation entries whose addend or symbol value names the candidate:"
+            if ! readelf -rW "$BINARY" | grep -i -C 3 -E '0a4f8d0c|a4f8d0c'; then
+              echo "No matching dynamic relocation entry was found."
+            fi
+            echo
+            echo "Unwind/FDE metadata around the candidate (may establish a function range, not semantics):"
+            if ! readelf --debug-dump=frames-interp "$BINARY" 2>/dev/null | grep -i -C 6 -E '0a4f8d0c|a4f8d0c'; then
+              echo "No matching unwind record was found."
+            fi
+          } | tee "$REPORT"
+
       - name: Find direct branches to candidate addresses
         run: python3 scripts/elf_branch_refs.py "$RUNNER_TEMP/libminecraftpe.so" | tee "$RUNNER_TEMP/branch-references.txt"
 
@@ -273,6 +291,7 @@ jobs:
             ${{ runner.temp }}/actor-fetch-helper.txt
             ${{ runner.temp }}/actor-fetch-callers.txt
             ${{ runner.temp }}/normal-tick-extended.txt
+            ${{ runner.temp }}/normal-tick-relocations.txt
             ${{ runner.temp }}/branch-references.txt
             ${{ runner.temp }}/actor-is-player-callers.txt
             ${{ runner.temp }}/target-profile-binding7.txt
