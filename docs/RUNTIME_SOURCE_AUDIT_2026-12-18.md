@@ -102,3 +102,42 @@ byte-identical to the previously audited package.
 
 This remains a build/package verification only. The 1.26.71.1 runtime gate
 stays closed; no hook, signature, offset, or ABI was approved by this build.
+
+
+
+## Follow-up local-player API research — workflow #211
+
+A read-only review of the public LeviLamina client headers found a useful
+architectural lead: `IClientInstance` declares a virtual
+`getLocalPlayer() const` returning `LocalPlayer*`, and
+`ClientInstance` implements that interface. The camera adapter also exposes
+a `getLocalPlayer()` method through its client reference.
+
+This supports the general design direction of obtaining the local player from
+a client-owned interface instead of treating an arbitrary player actor tick as
+the local player. It does **not** provide a usable target offset, vtable slot,
+function address, or ABI for this project: those headers are from a public
+LeviLamina source snapshot and have not been proven to match the supplied
+Minecraft 1.26.71.1 ELF. No method is being called and no offset is being
+copied into the mod.
+
+The next target-specific task is to identify the actual client-instance
+object and verify the exact 1.26.71.1 implementation/dispatch for its local
+player accessor, including object lifetime and null/loading transitions.
+Until then, the tick-snapshot design remains unsafe and the runtime gate stays
+closed.
+
+The documentation-only commit `2b238fa6acf5cb7add3bc4d8ebfd0cbdf6f456e0`
+completed workflow #211 successfully:
+https://github.com/UnsungBaker/Player-Beam/actions/runs/50194541206
+
+The build job passed geometry tests, signature-scanner tests, the closed
+1.26.71.1 runtime-gate regression test, Android toolchain setup, package
+compilation, and artifact upload. Artifact `player-beam` is ID
+`17180673399`, size 471,500 bytes, SHA-256
+`2f28295993a0512477cdb37ea244647d9381688fc668ab0e36383e0e8fd1a698`.
+Release publishing was skipped because this was a branch push.
+
+As with earlier runs, this is compile/test/package verification only. It does
+not establish target runtime compatibility or authorize installation/testing.
+No runtime code, signatures, offsets, hook targets, or Build ID gate changed.
