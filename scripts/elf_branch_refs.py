@@ -13,6 +13,7 @@ CANDIDATES = {
     "MeshHelpersRenderMeshImmediately2": 0x0AD31764,
     "ActorIsPlayer": 0x0F5909E0,
     "ActorFetchNearbyActorsSorted": 0x0F5B5C50,
+    "NearbyActorResultCleanup": 0x0D9D4294,
 }
 
 def sign_extend(value, bits):
