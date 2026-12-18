@@ -174,19 +174,19 @@ jobs:
             fi
           } | tee "$REPORT"
 
-      - name: Inspect NormalTick dispatch-table neighborhood and code references
+      - name: Inspect NormalTick dispatch-table references
         run: |
           set -euo pipefail
           BINARY="$RUNNER_TEMP/libminecraftpe.so"
           REPORT="$RUNNER_TEMP/normal-tick-dispatch-table.txt"
           {
-            echo "Relocation slot for NormalTick: VA 0x13bc82b8."
-            echo "Dump nearby relocated pointer table:"
-            llvm-objdump -s --start-address=0x13bc81d0 --stop-address=0x13bc83a0 "$BINARY"
+            echo "NormalTick relocation slot: VA 0x13bc82b8 (candidate target RVA 0x0a4f8d0c)."
+            echo "The relocation neighborhood is listed in normal-tick-relocations.txt."
             echo
-            echo "Executable instructions mentioning the table's 4 KiB page."
-            echo "This is a lead-generation scan only; each ADRP/ADD/LDR chain needs manual validation."
-            llvm-objdump -d --print-imm-hex "$BINARY" | grep -i -C 3 -E '13bc8000|0x2b8|#0x2[0-9a-f]{2}' || true
+            echo "Only instructions whose ADRP resolves to the page containing the slot are shown."
+            echo "These are candidates for manual xref review, not proof of a call site."
+            llvm-objdump -d --print-imm-hex "$BINARY" |
+              grep -i -B 3 -A 5 -E 'adrp[[:space:]]+x[0-9]+, 0x13bc8000' || true
           } | tee "$REPORT"
 
       - name: Find direct branches to candidate addresses
