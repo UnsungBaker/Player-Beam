@@ -255,3 +255,34 @@ This confirms the CI and package contents for workflow #216, not runtime
 compatibility. No target ABI, local-player identity, memory ownership, or
 hook-trampoline issue was resolved; no runtime code, signatures, offsets,
 hook targets, or Build ID gate changed. Keep the 1.26.71.1 runtime gate closed.
+
+
+## Follow-up package audit — workflow #217
+
+The documentation commit `6eb98e49eea098148b9a73c7ba0502d4c9725a57`
+completed workflow #217 successfully:
+https://github.com/UnsungBaker/Player-Beam/actions/runs/50199142669
+
+The build job passed geometry tests, signature-scanner tests, the regression
+test that keeps the 1.26.71.1 runtime gate closed, Android toolchain setup,
+ARM64 and ARMv7 package builds, and artifact upload. Release publishing was
+skipped because this was a branch push.
+
+Artifact ID `17183054981` is 471,502 bytes with SHA-256
+`580b482918c317ad339fcdec922a1f1a4b6bf8175b491a3f35d7d70aa9f8b558`.
+The downloaded ZIP was inspected. It contains both ARM64 and ARMv7
+`.levipack` packages with the expected manifest, icon, config, and native
+library. The embedded ARM64 library is 934,360 bytes with SHA-256
+`291284aa3d8d566b8ca3e6a7f86c2302fcc4fd3876d948305090a015720c3adf`;
+the ARMv7 library is 505,328 bytes with SHA-256
+`943eeb9b5f749f0af418416a64acf393d334d1c0164268f89e3b0bca3c915703`.
+Both native libraries are byte-identical to the previously inspected
+workflows #209–#216. The package archives differ, but the compiled native
+code does not.
+
+This is CI and package-integrity evidence only. It does not validate
+1.26.71.1 function identities, calling conventions, object layouts,
+local-player identity, memory ownership, or hook-trampoline behavior.
+No runtime code, signatures, offsets, hook targets, or Build ID gate changed.
+Keep the 1.26.71.1 runtime gate closed and do not install/test this build
+in Minecraft yet.
