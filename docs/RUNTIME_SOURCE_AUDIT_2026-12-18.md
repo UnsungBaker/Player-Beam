@@ -141,3 +141,37 @@ Release publishing was skipped because this was a branch push.
 As with earlier runs, this is compile/test/package verification only. It does
 not establish target runtime compatibility or authorize installation/testing.
 No runtime code, signatures, offsets, hook targets, or Build ID gate changed.
+
+
+## Follow-up package audit — workflow #212
+
+The documentation commit `766b7bbf44ba22d2096c71a08b40c2c1a9206fa7`
+completed workflow #212 successfully:
+https://github.com/UnsungBaker/Player-Beam/actions/runs/50195324025
+
+The build job passed geometry tests, signature-scanner tests, the regression
+test that keeps the 1.26.71.1 runtime gate closed, Android SDK/build-tools
+setup, package compilation, and artifact upload. Release publishing was
+skipped because this was a branch push.
+
+Artifact `player-beam` is ID `17181427404`, size 471,498 bytes,
+SHA-256
+`2052f5f60744ebfefdb48ee4d042ada0380bb4640731532ad0c95b200366c12e`.
+The downloaded ZIP was inspected. It contains ARM64 and ARMv7 `.levipack`
+packages. The embedded native libraries are unchanged from workflows #209
+and #210: ARM64 SHA-256
+`291284aa3d8d566b8ca3e6a7f86c2302fcc4fd3876d948305090a015720c3adf`;
+ARMv7 SHA-256
+`943eeb9b5f749f0af418416a64acf393d334d1c0164268f89e3b0bca3c915703`.
+The package archives have new hashes, but the compiled native code is
+byte-identical to the earlier audited builds.
+
+The supplied `binary-test2` release currently exposes
+`libminecraftpe.so` as a 340,430,632-byte asset with SHA-256
+`7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329`.
+This confirms the release asset metadata and gives an exact binary identity
+for future target-specific analysis; it does not by itself validate any
+signature, function prototype, object layout, or hook ABI.
+
+No runtime code, signatures, offsets, hook targets, or Build ID gate changed
+in workflow #212. The 1.26.71.1 runtime gate remains closed.
