@@ -2613,3 +2613,46 @@ but exact-target payload layout/lifetime still needs a direct target check.
 No runtime code, function pointer, signature, offset, Build ID gate, or
 configuration default was changed. The 1.26.71.1 runtime profile remains
 fail-closed.
+
+
+## Follow-up: CI confirmation and evidence classification (2026-12-17)
+
+The previously pending package workflows have now completed:
+
+- Run #204: https://github.com/UnsungBaker/Player-Beam/actions/runs/50170125093
+  - Geometry tests, signature scanner tests, the closed 1.26.71.1 runtime-gate test, Android toolchain setup, package build, and artifact upload all succeeded.
+- Run #206: https://github.com/UnsungBaker/Player-Beam/actions/runs/50170350872
+  - The same test/build/upload steps all succeeded.
+  - Artifact: `player-beam`, ID `17169956734`, 471,449 bytes.
+- Release publishing was skipped in both runs. These are CI artifacts, not new GitHub Releases.
+
+These results establish that the current source still compiles and that its geometry/scanner tests pass while the target profile remains fail-closed. They do not establish in-game behavior or native ABI safety.
+
+### Reconciled evidence status
+
+The two independent source comparisons and the exact-target disassembly should be read together:
+
+| Area | Current evidence | Status |
+|---|---|---|
+| Local-player callback | Exact 1.26.71.1 external profile uses the same tick RVA with a player-like argument; BedrockTools has an explicit local-player tick event | Strong corroboration; local-only dispatch still unproven |
+| Player predicate | BedrockTools uses the same wildcard signature as a player filter in hitbox, tablist, and attack-target code | Plausible and independently corroborated; exact target table-key semantics and function boundary still need confirmation |
+| Nearby query category | Both implementations use `0x100` as a mob/actor category, then filter actors with the player predicate | Not player-only; preserve explicit player filtering |
+| Nearby result storage | Exact target returns a three-pointer object with 16-byte records; an exact-target caller frees the begin pointer through `_ZdlPv` on normal and cleanup paths; BedrockTools uses the same wrapper shape | Substantially corroborated; finish caller/destructor audit before approving the RAII wrapper |
+| AABB pointer chain | BedrockTools reads state component at `+0x230`, AABB component slot at `+0x238`, payload at component offset zero | Strong source corroboration; exact target payload layout and lifetime still unverified |
+| Render/tessellator addresses | Six code locations have exact-build fingerprint corroboration from the independent 1.26.71.1 profile | Address identity strengthened; Player-Beam ABI, object layouts, and hook relocation remain separate blockers |
+
+### Important source-level hazard retained
+
+The current `readActorAabb` reads both `actor + 0x230` and `actor + 0x238`, but only uses the second pointer. The independent source explains this as a component layout (state-vector component followed by the AABB component slot); it does not make arbitrary pointer dereferences safe. The first read should remain a validation step only if its required semantics and lifetime are established for this exact build. Do not remove it or replace it with an unchecked read as a cosmetic cleanup.
+
+The current `tickDetour` still stores whichever actor reaches the callback after the player predicate. Until local-only dispatch is proven, this could overwrite the local snapshot with another player. This is a concrete reason not to enable the hook yet.
+
+### Next exact-build work
+
+1. Trace the tick callback's indirect dispatch/registration path and establish whether the argument is always the local player.
+2. Split the actor-predicate signature at the actual function boundary, then inspect callers and the registry/table key comparison to establish exact semantics.
+3. Finish all nearby-query caller cleanup paths and confirm there is no double-free or alternate destructor path.
+4. Verify the target AABB payload fields and lifetime, then inspect material/shader/tessellator object accesses.
+5. Validate the ARM64 hook trampoline's displaced-instruction relocation behavior before detouring either render or tick.
+
+No runtime implementation, function pointer, signature, offset, Build ID gate, or config default was changed. The 1.26.71.1 profile remains fail-closed and is not approved for installation/testing.
