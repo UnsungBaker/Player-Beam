@@ -229,3 +229,29 @@ identity, memory ownership, or hook trampoline behavior. No runtime code,
 signatures, offsets, hook targets, or Build ID gate were changed by these
 verification runs. Keep the 1.26.71.1 runtime gate closed and do not install
 or test this build in Minecraft yet.
+
+
+## Follow-up package audit — workflow #216
+
+The documentation commit `2afffa19b3fe8b2d7b49005a9cc60218de566f0c`
+completed workflow #216 successfully:
+https://github.com/UnsungBaker/Player-Beam/actions/runs/50198082873
+
+The build job passed geometry tests, signature-scanner tests, the regression
+test that keeps the 1.26.71.1 runtime gate closed, Android toolchain setup,
+both ABI package builds, and artifact upload. Release publishing was skipped
+because this was a branch push.
+
+Artifact `player-beam` is ID `17181758636`, 471,500 bytes, SHA-256
+`702c7ff5540cb0666ac7311d397a2e876576cd44db5a2ec621b5ae42a4a849b8`.
+The downloaded ZIP was inspected and contains both ARM64 and ARMv7
+`.levipack` packages. The embedded native libraries are byte-identical to
+the previous inspected builds: ARM64 SHA-256
+`291284aa3d8d566b8ca3e6a7f86c2302fcc4fd3876d948305090a015720c3adf`;
+ARMv7 SHA-256
+`943eeb9b5f749f0af418416a64acf393d334d1c0164268f89e3b0bca3c915703`.
+
+This confirms the CI and package contents for workflow #216, not runtime
+compatibility. No target ABI, local-player identity, memory ownership, or
+hook-trampoline issue was resolved; no runtime code, signatures, offsets,
+hook targets, or Build ID gate changed. Keep the 1.26.71.1 runtime gate closed.
