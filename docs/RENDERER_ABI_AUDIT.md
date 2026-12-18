@@ -2656,3 +2656,39 @@ The current `tickDetour` still stores whichever actor reaches the callback after
 5. Validate the ARM64 hook trampoline's displaced-instruction relocation behavior before detouring either render or tick.
 
 No runtime implementation, function pointer, signature, offset, Build ID gate, or config default was changed. The 1.26.71.1 profile remains fail-closed and is not approved for installation/testing.
+
+
+
+## Follow-up: run #207 package artifact inspection (2026-12-17)
+
+Run #207 completed successfully:
+https://github.com/UnsungBaker/Player-Beam/actions/runs/50190244496
+
+The uploaded `player-beam` artifact (ID `17177549927`, 471,496 bytes)
+was downloaded and inspected as a package, not installed into Minecraft.
+
+Package inventory:
+
+- `player_beam-v1.0.0-arm64-v8a.levipack` — ARM64 package.
+- `player_beam-v1.0.0-armeabi-v7a.levipack` — ARMv7 package.
+- The ARM64 package contains `libplayer_beam.so`, manifest, icon, and config.
+- The ARM64 native library is ELF64/AArch64, Android API 28, NDK r28c.
+- The ARMv7 native library is ELF32/ARM EABI5, Android API 28, NDK r28c.
+- Manifest entry is `libplayer_beam.so`; package version is `v1.0.0`.
+- Packaged config retains `enabled: false`, `boxColor: "#FF2020"`,
+  and `boxWidth: 1.2000000476837158`.
+
+Hashes from the inspected ARM64 package:
+
+- Package ZIP:
+  `3b1032c302097c06bec025c3b64937a72157703c780328eb264a919c8c51a670`
+- `libplayer_beam.so`:
+  `291284aa3d8d566b8ca3e6a7f86c2302fcc4fd3876d948305090a015720c3adf`
+
+This verifies that CI produced both architecture packages and that the default
+configuration remains disabled. It does not verify installation, game loading,
+rendering, or compatibility with the supplied 1.26.71.1 library.
+
+No runtime code, signatures, offsets, hook targets, or Build ID gate were
+changed. The target 1.26.71.1 profile remains fail-closed and is not approved
+for in-game testing.
