@@ -33,3 +33,20 @@ This is direct evidence that this caller releases the returned begin pointer wit
 ## Evidence artifact
 
 GitHub Actions workflow run #38, artifact `minecraft-elf-report`, file `nearby-result-cleanup.txt` and `actor-fetch-caller-lifetimes.txt`.
+
+## Follow-up package CI — workflow #228
+
+The documentation commit `fb1874c633ae89f8085297b0882328a4fbec6226` completed workflow #228 successfully:
+
+- Run: https://github.com/UnsungBaker/Player-Beam/actions/runs/50265249941
+- Geometry tests: passed.
+- Signature scanner tests: passed.
+- Regression test confirming the 1.26.71.1 runtime gate remains closed: passed.
+- Android SDK/build tools and ARM64/ARMv7 package builds: passed.
+- Artifact: `player-beam`, ID `17212905940`, SHA-256 `b9e99801fc77dd26b1a7a7ad1789074ccac9e20cddfe368f5d91fbccb1177aef`.
+
+The downloaded package was inspected. Both `.levipack` archives are present. Their embedded native libraries are byte-identical to the previous package build:
+- ARM64 `libplayer_beam.so`: 934,360 bytes, SHA-256 `291284aa3d8d566b8ca3e6a7f86c2302fcc4fd3876d948305090a015720c3adf`.
+- ARMv7 `libplayer_beam.so`: 505,328 bytes, SHA-256 `943eeb9b5f749f0af418416a64acf393d334d1c0164268f89e3b0bca3c915703`.
+
+This confirms successful compilation, tests, and packaging. Because the native libraries are unchanged, it adds no new runtime compatibility evidence and does not make the 1.26.71.1 package safe to install. No runtime source, signatures, offsets, hook targets, or Build ID gate were changed.
