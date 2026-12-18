@@ -307,6 +307,7 @@ jobs:
             ${{ runner.temp }}/actor-fetch-callers.txt
             ${{ runner.temp }}/normal-tick-extended.txt
             ${{ runner.temp }}/normal-tick-relocations.txt
+            ${{ runner.temp }}/normal-tick-dispatch-table.txt
             ${{ runner.temp }}/branch-references.txt
             ${{ runner.temp }}/actor-is-player-callers.txt
             ${{ runner.temp }}/target-profile-binding7.txt
