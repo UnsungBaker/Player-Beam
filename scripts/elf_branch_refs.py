@@ -6,6 +6,7 @@ import sys
 
 CANDIDATES = {
     # Nearby result cleanup is inspected alongside the returned-container callers.
+    # This candidate helps trace the result's destruction path.
     "RenderLevel": 0x0AD69980,
     "NormalTick": 0x0A4F8D0C,
     "TessellatorBegin": 0x0A1ED7D0,
