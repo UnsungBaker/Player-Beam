@@ -175,3 +175,21 @@ signature, function prototype, object layout, or hook ABI.
 
 No runtime code, signatures, offsets, hook targets, or Build ID gate changed
 in workflow #212. The 1.26.71.1 runtime gate remains closed.
+
+
+## Follow-up CI verification — workflow #213
+
+The documentation commit `cb54f1cc212aff2944fa15f0e5e6dddf2a228a7c`
+completed workflow #213 successfully:
+https://github.com/UnsungBaker/Player-Beam/actions/runs/50196095509
+
+The build job passed geometry tests, signature scanner tests, the regression
+test that keeps the 1.26.71.1 runtime gate closed, Android SDK/build-tools
+setup, both package builds, and artifact upload. Release publishing was
+skipped because this was a branch push.
+
+This verifies the repository state and packaging pipeline only. It does not
+validate the 1.26.71.1 function identities, calling conventions, object
+layouts, local-player identity, or memory ownership. No runtime code,
+signatures, offsets, hook targets, or Build ID gate were changed. Do not
+install/test this build in Minecraft yet.
