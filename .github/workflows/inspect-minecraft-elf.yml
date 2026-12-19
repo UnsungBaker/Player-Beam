@@ -259,14 +259,33 @@ jobs:
           BINARY="$RUNNER_TEMP/libminecraftpe.so"
           REPORT="$RUNNER_TEMP/render-level-caller-unwind.txt"
           {
-            echo "Unwind/FDE entries around both direct caller sites."
-            echo "A caller range helps establish the containing function boundary, not its semantic name."
-            readelf --debug-dump=frames-interp "$BINARY" 2>/dev/null |
-              grep -i -C 10 -E '092ad0d8|92ad0d8|092ad168|92ad168' || true
-            echo
-            echo "FDE entries whose PC ranges contain either call site:"
-            readelf --debug-dump=frames "$BINARY" 2>/dev/null |
-              grep -i -C 3 -E 'pc=00000000092ad0|pc=00000000092ad1' || true
+            echo "Unwind/FDE entries whose PC ranges contain either direct caller site."
+            echo "A caller range helps establish a containing function boundary, not its semantic name."
+            python3 - "$BINARY" <<'PY'
+          import re, subprocess, sys
+          binary = sys.argv[1]
+          targets = (0x092ad0d8, 0x092ad168)
+          output = subprocess.run(
+              ["readelf", "--debug-dump=frames", binary],
+              check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+          ).stdout
+          blocks = re.split(r"(?=^\s*[0-9a-fA-F]+ .*?FDE )", output, flags=re.M)
+          found = set()
+          for block in blocks:
+              match = re.search(r"pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)", block)
+              if not match:
+                  continue
+              start, end = (int(value, 16) for value in match.groups())
+              contained = [target for target in targets if start <= target < end]
+              if contained:
+                  print(block.rstrip())
+                  for target in contained:
+                      found.add(target)
+                      print(f"  contains call site 0x{target:08x}")
+          for target in targets:
+              if target not in found:
+                  print(f"No FDE PC range found containing 0x{target:08x}.")
+          PY
           } | tee "$REPORT"
 
       - name: Find direct branches to candidate addresses
