@@ -288,6 +288,25 @@ jobs:
           PY
           } | tee "$REPORT"
 
+      - name: Inspect complete RenderLevel caller function
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          REPORT="$RUNNER_TEMP/render-level-containing-function.txt"
+          START=0x092acfac
+          STOP=0x092ad68c
+          {
+            echo "Complete FDE-bounded caller containing both RenderLevel candidate call sites."
+            echo "Range is an unwind boundary, not a semantic function name or hook recommendation."
+            echo "Call sites: 0x092ad0d8 and 0x092ad168; target candidate: 0x0ad69980."
+            echo
+            echo "=== Full caller disassembly ==="
+            llvm-objdump -d --start-address="$START" --stop-address="$STOP" "$BINARY"
+            echo
+            echo "=== Direct branch instructions targeting caller start 0x092acfac ==="
+            llvm-objdump -d "$BINARY" | grep -i -B 4 -A 4 -E '\\b(bl|b)\\s+0x0?92acfac\\b' || true
+          } | tee "$REPORT"
+
       - name: Find direct branches to candidate addresses
         run: python3 scripts/elf_branch_refs.py "$RUNNER_TEMP/libminecraftpe.so" | tee "$RUNNER_TEMP/branch-references.txt"
 
@@ -412,6 +431,7 @@ jobs:
             ${{ runner.temp }}/render-level-callers.txt
             ${{ runner.temp }}/render-level-body.txt
             ${{ runner.temp }}/render-level-caller-unwind.txt
+            ${{ runner.temp }}/render-level-containing-function.txt
             ${{ runner.temp }}/branch-references.txt
             ${{ runner.temp }}/actor-is-player-callers.txt
             ${{ runner.temp }}/target-profile-binding7.txt
