@@ -391,6 +391,55 @@ jobs:
           PY
           } | tee "$REPORT"
 
+      - name: Trace references into upstream caller FDE
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          REPORT="$RUNNER_TEMP/render-level-upstream-xrefs.txt"
+          python3 - "$BINARY" <<'PY' | tee "$REPORT"
+          import re, subprocess, sys
+          binary = sys.argv[1]
+          start, end = 0x092acc8c, 0x092acfa8
+          output = subprocess.run(
+              ["llvm-objdump", "-d", "--print-imm-hex", binary],
+              check=True, text=True, stdout=subprocess.PIPE
+          ).stdout
+          branch_re = re.compile(
+              r"^\\s*([0-9a-fA-F]+):.*?\\b(bl|b)\\s+0x0*([0-9a-fA-F]+)\\b",
+              re.I
+          )
+          hits = []
+          for line in output.splitlines():
+              match = branch_re.search(line)
+              if not match:
+                  continue
+              source, kind, destination = match.groups()
+              destination = int(destination, 16)
+              if start <= destination < end:
+                  hits.append((int(source, 16), kind.upper(), destination, line.strip()))
+          print(f"FDE range: 0x{start:08x}..0x{end:08x}")
+          print("Direct B/BL instructions targeting anywhere inside this upstream caller FDE:")
+          if hits:
+              for source, kind, destination, line in hits:
+                  print(f"source=0x{source:08x} kind={kind} target=0x{destination:08x} | {line}")
+          else:
+              print("No direct B/BL targets found inside this FDE.")
+          print()
+          print("Dynamic relocations whose offsets/addends fall inside the FDE:")
+          relocs = subprocess.run(
+              ["readelf", "-rW", binary],
+              check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+          ).stdout
+          found = []
+          for line in relocs.splitlines():
+              values = re.findall(r"(?<![0-9a-fA-F])0x?([0-9a-fA-F]{6,16})(?![0-9a-fA-F])", line)
+              if any(start <= int(value, 16) < end for value in values):
+                  found.append(line.strip())
+          print("\\n".join(found) if found else "No dynamic relocation entries reference this range.")
+          print()
+          print("Interpretation: no result does not rule out virtual dispatch or computed function pointers.")
+          PY
+
       - name: Find direct branches to candidate addresses
         run: python3 scripts/elf_branch_refs.py "$RUNNER_TEMP/libminecraftpe.so" | tee "$RUNNER_TEMP/branch-references.txt"
 
@@ -518,7 +567,7 @@ jobs:
             ${{ runner.temp }}/render-level-containing-function.txt
             ${{ runner.temp }}/render-level-caller-xrefs.txt
             ${{ runner.temp }}/render-level-upstream-caller.txt
-            ${{ runner.temp }}/render-level-upstream-caller.txt
+            ${{ runner.temp }}/render-level-upstream-xrefs.txt
             ${{ runner.temp }}/branch-references.txt
             ${{ runner.temp }}/actor-is-player-callers.txt
             ${{ runner.temp }}/target-profile-binding7.txt
