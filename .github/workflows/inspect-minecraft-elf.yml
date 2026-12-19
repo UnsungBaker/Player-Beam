@@ -471,6 +471,39 @@ jobs:
           PY
           } | tee "$REPORT"
 
+      - name: Map raw FDE byte matches to ELF sections and disassembly
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          REPORT="$RUNNER_TEMP/render-level-upstream-byte-context.txt"
+          {
+            echo "Raw byte matches from the previous scan: file offsets 0xe857d0 and 0xe85f08."
+            echo "ELF section table:"
+            readelf -SW "$BINARY"
+            echo
+            echo "Program headers and file-to-virtual-address mappings:"
+            readelf -lW "$BINARY"
+            echo
+            echo "Disassembly around corresponding virtual addresses (only if mapped executable):"
+            for address in 0xe857d0 0xe85f08; do
+              echo
+              echo "=== candidate VA $address ==="
+              start=$((address - 64))
+              stop=$((address + 96))
+              llvm-objdump -d --start-address="$start" --stop-address="$stop" "$BINARY" || true
+            done
+            echo
+            echo "Raw bytes around each file offset:"
+            python3 - "$BINARY" <<'PY'
+          import pathlib, sys
+          data = pathlib.Path(sys.argv[1]).read_bytes()
+          for offset in (0xe857d0, 0xe85f08):
+              lo, hi = max(0, offset - 32), min(len(data), offset + 40)
+              print(f"file offset 0x{offset:x}:")
+              print(data[lo:hi].hex(" "))
+          PY
+          } | tee "$REPORT"
+
       - name: Find direct branches to candidate addresses
         run: python3 scripts/elf_branch_refs.py "$RUNNER_TEMP/libminecraftpe.so" | tee "$RUNNER_TEMP/branch-references.txt"
 
@@ -600,6 +633,7 @@ jobs:
             ${{ runner.temp }}/render-level-upstream-caller.txt
             ${{ runner.temp }}/render-level-upstream-xrefs.txt
             ${{ runner.temp }}/render-level-upstream-indirect-refs.txt
+            ${{ runner.temp }}/render-level-upstream-byte-context.txt
             ${{ runner.temp }}/branch-references.txt
             ${{ runner.temp }}/actor-is-player-callers.txt
             ${{ runner.temp }}/target-profile-binding7.txt
