@@ -240,6 +240,19 @@ jobs:
             done
           } | tee "$REPORT"
 
+      - name: Inspect RenderLevel candidate body and unwind range
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          REPORT="$RUNNER_TEMP/render-level-body.txt"
+          {
+            echo "Candidate RVA 0x0ad69980; expanded body excerpt. Static evidence only."
+            llvm-objdump -d --start-address=0x0ad69980 --stop-address=0x0ad6b980 "$BINARY"
+            echo
+            echo "Unwind/FDE metadata around candidate:"
+            readelf --debug-dump=frames-interp "$BINARY" 2>/dev/null | grep -i -C 8 -E '0ad69980|ad69980' || true
+          } | tee "$REPORT"
+
       - name: Find direct branches to candidate addresses
         run: python3 scripts/elf_branch_refs.py "$RUNNER_TEMP/libminecraftpe.so" | tee "$RUNNER_TEMP/branch-references.txt"
 
@@ -362,6 +375,7 @@ jobs:
             ${{ runner.temp }}/normal-tick-relocations.txt
             ${{ runner.temp }}/normal-tick-dispatch-table.txt
             ${{ runner.temp }}/render-level-callers.txt
+            ${{ runner.temp }}/render-level-body.txt
             ${{ runner.temp }}/branch-references.txt
             ${{ runner.temp }}/actor-is-player-callers.txt
             ${{ runner.temp }}/target-profile-binding7.txt
