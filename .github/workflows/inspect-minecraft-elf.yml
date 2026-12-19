@@ -304,7 +304,7 @@ jobs:
             llvm-objdump -d --start-address="$START" --stop-address="$STOP" "$BINARY"
             echo
             echo "=== Direct branch instructions targeting caller start 0x092acfac ==="
-            llvm-objdump -d "$BINARY" | grep -i -B 4 -A 4 -E '\\b(bl|b)\\s+0x0?92acfac\\b' || true
+            llvm-objdump -d "$BINARY" | grep -i -B 4 -A 4 -E '\b(bl|b)\s+0x0?92acfac\b' || true
           } | tee "$REPORT"
 
       - name: Trace references into RenderLevel caller FDE
@@ -321,7 +321,7 @@ jobs:
               check=True, text=True, stdout=subprocess.PIPE
           ).stdout
           branch_re = re.compile(
-              r"^\\s*([0-9a-fA-F]+):.*?\\b(bl|b)\\s+0x0*([0-9a-fA-F]+)\\b",
+              r"^\s*([0-9a-fA-F]+):.*?\b(bl|b)\s+0x0*([0-9a-fA-F]+)\b",
               re.I
           )
           hits = []
@@ -481,6 +481,7 @@ jobs:
             ${{ runner.temp }}/render-level-body.txt
             ${{ runner.temp }}/render-level-caller-unwind.txt
             ${{ runner.temp }}/render-level-containing-function.txt
+            ${{ runner.temp }}/render-level-caller-xrefs.txt
             ${{ runner.temp }}/branch-references.txt
             ${{ runner.temp }}/actor-is-player-callers.txt
             ${{ runner.temp }}/target-profile-binding7.txt
