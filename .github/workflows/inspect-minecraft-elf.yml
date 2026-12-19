@@ -10,7 +10,8 @@ on:
       - "scripts/elf_pattern_scan.py"
       - "scripts/elf_branch_refs.py"
       - "scripts/elf_vtable_candidates.py"
-      - "scripts/elf_table_slot_refs.py"\n      - "scripts/elf_relocation_fde_map.py"
+      - "scripts/elf_table_slot_refs.py"
+      - "scripts/elf_candidate_caller_fdes.py"\n      - "scripts/elf_relocation_fde_map.py"
       - "src/mod/GameSignatures.h"
       - "src/mod/GameSignatures_1_26_71_1.h"
       - "docs/BINARY_COMPATIBILITY.md"
@@ -619,6 +620,11 @@ jobs:
             done < "$RUNNER_TEMP/actor-is-player-call-sites.txt"
           } | tee "$CALLERS"
 
+      - name: Map candidate direct callers to containing function ranges
+        run: |
+          set -euo pipefail
+          python3 scripts/elf_candidate_caller_fdes.py "$RUNNER_TEMP/libminecraftpe.so" | tee "$RUNNER_TEMP/candidate-caller-fdes.txt"
+
       - name: Inspect full nearby-query caller lifetimes
         run: |
           set -euo pipefail
@@ -727,6 +733,7 @@ jobs:
             ${{ runner.temp }}/render-level-table-slot-refs.txt\n            ${{ runner.temp }}/render-level-relocation-fde-map.txt
             ${{ runner.temp }}/branch-references.txt
             ${{ runner.temp }}/actor-is-player-callers.txt
+            ${{ runner.temp }}/candidate-caller-fdes.txt
             ${{ runner.temp }}/target-profile-binding7.txt
             ${{ runner.temp }}/actor-fetch-caller-lifetimes.txt
             ${{ runner.temp }}/nearby-result-cleanup.txt
