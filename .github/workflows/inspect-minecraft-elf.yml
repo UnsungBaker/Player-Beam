@@ -223,6 +223,23 @@ jobs:
               grep -i -B 3 -A 5 -E 'adrp[[:space:]]+x[0-9]+, 0x13bc8000' || true
           } | tee "$REPORT"
 
+      - name: Inspect RenderLevel direct caller contexts
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          REPORT="$RUNNER_TEMP/render-level-callers.txt"
+          {
+            echo "Direct callers of the RenderLevel static candidate at RVA 0x0ad69980."
+            echo "These windows are for call-context analysis only; they do not validate the candidate's semantic identity or ABI."
+            for address in 0x092ad0d8 0x092ad168; do
+              start=$((address - 256))
+              stop=$((address + 256))
+              echo
+              echo "=== caller around $address ==="
+              llvm-objdump -d --start-address="$start" --stop-address="$stop" "$BINARY"
+            done
+          } | tee "$REPORT"
+
       - name: Find direct branches to candidate addresses
         run: python3 scripts/elf_branch_refs.py "$RUNNER_TEMP/libminecraftpe.so" | tee "$RUNNER_TEMP/branch-references.txt"
 
@@ -344,6 +361,7 @@ jobs:
             ${{ runner.temp }}/normal-tick-extended.txt
             ${{ runner.temp }}/normal-tick-relocations.txt
             ${{ runner.temp }}/normal-tick-dispatch-table.txt
+            ${{ runner.temp }}/render-level-callers.txt
             ${{ runner.temp }}/branch-references.txt
             ${{ runner.temp }}/actor-is-player-callers.txt
             ${{ runner.temp }}/target-profile-binding7.txt
