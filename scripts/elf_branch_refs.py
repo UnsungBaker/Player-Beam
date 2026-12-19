@@ -14,6 +14,7 @@ CANDIDATES = {
     "TessellatorVertex": 0x0A1EE020,
     "MeshHelpersRenderMeshImmediately2": 0x0AD31764,
     "ActorIsPlayer": 0x0F5909E0,
+    "ClientInstanceGetLocalPlayer": 0x090D801C,
     "ActorFetchNearbyActorsSorted": 0x0F5B5C50,
     "NearbyActorResultCleanup": 0x0D9D4294,
 }
