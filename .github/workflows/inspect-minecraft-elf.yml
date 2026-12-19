@@ -356,6 +356,41 @@ jobs:
           print("Interpretation: no result does not rule out virtual dispatch or computed function pointers.")
           PY
 
+      - name: Trace the upstream caller of the RenderLevel-containing routine
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          REPORT="$RUNNER_TEMP/render-level-upstream-caller.txt"
+          {
+            echo "The only direct incoming branch found for the containing FDE starts at 0x092ace70."
+            echo "Inspect its surrounding code and the unwind range containing that call site."
+            llvm-objdump -d --start-address=0x092acc70 --stop-address=0x092ad070 "$BINARY"
+            echo
+            python3 - "$BINARY" <<'PY'
+          import re, subprocess, sys
+          binary = sys.argv[1]
+          target = 0x092ace70
+          output = subprocess.run(
+              ["readelf", "--debug-dump=frames", binary],
+              check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+          ).stdout
+          blocks = re.split(r"(?=^\\s*[0-9a-fA-F]+ .*?FDE )", output, flags=re.M)
+          found = False
+          for block in blocks:
+              match = re.search(r"pc=([0-9a-fA-F]+)\\.\\.([0-9a-fA-F]+)", block)
+              if not match:
+                  continue
+              start, end = (int(value, 16) for value in match.groups())
+              if start <= target < end:
+                  found = True
+                  print(f"FDE containing 0x{target:08x}: 0x{start:08x}..0x{end:08x}")
+                  print(block.rstrip())
+                  break
+          if not found:
+              print(f"No FDE range found containing 0x{target:08x}.")
+          PY
+          } | tee "$REPORT"
+
       - name: Find direct branches to candidate addresses
         run: python3 scripts/elf_branch_refs.py "$RUNNER_TEMP/libminecraftpe.so" | tee "$RUNNER_TEMP/branch-references.txt"
 
