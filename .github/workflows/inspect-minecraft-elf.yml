@@ -440,6 +440,37 @@ jobs:
           print("Interpretation: no result does not rule out virtual dispatch or computed function pointers.")
           PY
 
+      - name: Search indirect code-address materialization for upstream FDE
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          REPORT="$RUNNER_TEMP/render-level-upstream-indirect-refs.txt"
+          {
+            echo "Candidate FDE: 0x092acc8c..0x092acfa8; target entry page: 0x092ac000."
+            echo "List ADRP instructions resolving to the candidate's code page, with nearby instructions."
+            echo "This is a broad candidate scan: page references do not prove a function-pointer reference."
+            llvm-objdump -d --print-imm-hex "$BINARY" | grep -i -B 4 -A 6 -E 'adrp[[:space:]]+x[0-9]+, 0x0?92ac000' || true
+            echo
+            echo "Raw little-endian occurrences of the FDE start/end and page address in the ELF:"
+            python3 - "$BINARY" <<'PY'
+          import pathlib, struct, sys
+          data = pathlib.Path(sys.argv[1]).read_bytes()
+          for value in (0x092acc8c, 0x092acfa8, 0x092ac000):
+              needle = struct.pack("<Q", value)
+              hits = []
+              offset = 0
+              while True:
+                  offset = data.find(needle, offset)
+                  if offset < 0:
+                      break
+                  hits.append(offset)
+                  offset += 1
+              print(f"0x{value:08x}: {len(hits)} aligned/unrestricted 64-bit byte matches")
+              for hit in hits[:40]:
+                  print(f"  file offset 0x{hit:x}")
+          PY
+          } | tee "$REPORT"
+
       - name: Find direct branches to candidate addresses
         run: python3 scripts/elf_branch_refs.py "$RUNNER_TEMP/libminecraftpe.so" | tee "$RUNNER_TEMP/branch-references.txt"
 
