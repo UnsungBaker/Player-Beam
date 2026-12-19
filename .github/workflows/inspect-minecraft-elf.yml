@@ -531,6 +531,45 @@ jobs:
             readelf -SW "$BINARY" | grep -E '\\.rela\\.dyn|\\.relr\\.dyn' || true
           } | tee "$REPORT"
 
+      - name: Inspect relocation storage around upstream FDE references
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          REPORT="$RUNNER_TEMP/render-level-upstream-relocation-storage.txt"
+          {
+            echo "Inspect .data.rel.ro storage slots whose R_AARCH64_RELATIVE addends reference the upstream FDE boundaries."
+            echo "The relocation table identifies pointer relocations; this step maps their destination slots and neighboring entries."
+            echo
+            echo "Relocations with destination VA in 0x13ad0000..0x13ad0400:"
+            readelf -rW "$BINARY" | awk '
+              /^[[:space:]]*[0-9a-fA-F]+[[:space:]]/ {
+                address = tolower($1)
+                sub(/^0+/, "", address)
+                if (length(address) > 0) {
+                  value = strtonum("0x" address)
+                  if (value >= 0x13ad0000 && value < 0x13ad0400) print
+                }
+              }' || true
+            echo
+            echo "Raw 64-bit words from the corresponding .data.rel.ro file range."
+            echo "For this ELF, .data.rel.ro VA 0x13897780 maps to file offset 0x13893780 (VA minus 0x4000)."
+            python3 - "$BINARY" <<'PY'
+          import pathlib, struct, sys
+          data = pathlib.Path(sys.argv[1]).read_bytes()
+          va_start, va_end = 0x13ad0000, 0x13ad0400
+          file_start = va_start - 0x4000
+          file_end = va_end - 0x4000
+          print(f"VA range 0x{va_start:x}..0x{va_end:x}; file range 0x{file_start:x}..0x{file_end:x}")
+          for offset in range(file_start, file_end, 8):
+              value = struct.unpack_from("<Q", data, offset)[0]
+              if value:
+                  print(f"VA 0x{offset + 0x4000:016x} | file+0x{offset:x} | raw 0x{value:016x}")
+          PY
+            echo
+            echo "Relevant .data.rel.ro section and relocation table headers:"
+            readelf -SW "$BINARY" | grep -E 'data.rel.ro|rela.dyn' || true
+          } | tee "$REPORT"
+
       - name: Find direct branches to candidate addresses
         run: python3 scripts/elf_branch_refs.py "$RUNNER_TEMP/libminecraftpe.so" | tee "$RUNNER_TEMP/branch-references.txt"
 
@@ -662,6 +701,7 @@ jobs:
             ${{ runner.temp }}/render-level-upstream-indirect-refs.txt
             ${{ runner.temp }}/render-level-upstream-byte-context.txt
             ${{ runner.temp }}/render-level-upstream-relocation-records.txt
+            ${{ runner.temp }}/render-level-upstream-relocation-storage.txt
             ${{ runner.temp }}/branch-references.txt
             ${{ runner.temp }}/actor-is-player-callers.txt
             ${{ runner.temp }}/target-profile-binding7.txt
