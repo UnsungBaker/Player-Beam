@@ -562,6 +562,23 @@ jobs:
             readelf -SW "$BINARY" | grep -E 'data.rel.ro|rela.dyn' || true
           } | tee "$REPORT"
 
+      - name: Trace code references to RenderLevel relocation table
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          REPORT="$RUNNER_TEMP/render-level-table-code-refs.txt"
+          {
+            echo "Candidate .data.rel.ro table page: 0x13ad0000."
+            echo "Interesting relocated slots: 0x13ad0080 -> 0x092acc8c and 0x13ad02e0 -> 0x092acfac."
+            echo "Find executable ADRP references to the table page and inspect nearby address calculations/loads."
+            echo "A page reference alone does not prove the exact slot is read or establish the table's type."
+            llvm-objdump -d --print-imm-hex "$BINARY" |
+              grep -i -B 5 -A 8 -E 'adrp[[:space:]]+x[0-9]+, 0x0?13ad0000' || true
+            echo
+            echo "Relocation entries in the table neighborhood for cross-checking:"
+            readelf -rW "$BINARY" | grep -i -E '^[[:space:]]*0000000013ad0[0-3][0-9a-f]{2}[[:space:]]' || true
+          } | tee "$REPORT"
+
       - name: Find direct branches to candidate addresses
         run: python3 scripts/elf_branch_refs.py "$RUNNER_TEMP/libminecraftpe.so" | tee "$RUNNER_TEMP/branch-references.txt"
 
@@ -694,6 +711,7 @@ jobs:
             ${{ runner.temp }}/render-level-upstream-byte-context.txt
             ${{ runner.temp }}/render-level-upstream-relocation-records.txt
             ${{ runner.temp }}/render-level-upstream-relocation-storage.txt
+            ${{ runner.temp }}/render-level-table-code-refs.txt
             ${{ runner.temp }}/branch-references.txt
             ${{ runner.temp }}/actor-is-player-callers.txt
             ${{ runner.temp }}/target-profile-binding7.txt
