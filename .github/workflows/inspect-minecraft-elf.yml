@@ -10,6 +10,7 @@ on:
       - "scripts/elf_pattern_scan.py"
       - "scripts/elf_branch_refs.py"
       - "scripts/elf_vtable_candidates.py"
+      - "scripts/elf_table_slot_refs.py"
       - "src/mod/GameSignatures.h"
       - "src/mod/GameSignatures_1_26_71_1.h"
       - "docs/BINARY_COMPATIBILITY.md"
@@ -579,6 +580,12 @@ jobs:
             readelf -rW "$BINARY" | grep -i -E '^[[:space:]]*0000000013ad0[0-3][0-9a-f]{2}[[:space:]]' || true
           } | tee "$REPORT"
 
+      - name: Resolve direct accesses to candidate relocation slots
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          python3 scripts/elf_table_slot_refs.py "$BINARY" | tee "$RUNNER_TEMP/render-level-table-slot-refs.txt"
+
       - name: Find direct branches to candidate addresses
         run: python3 scripts/elf_branch_refs.py "$RUNNER_TEMP/libminecraftpe.so" | tee "$RUNNER_TEMP/branch-references.txt"
 
@@ -712,6 +719,7 @@ jobs:
             ${{ runner.temp }}/render-level-upstream-relocation-records.txt
             ${{ runner.temp }}/render-level-upstream-relocation-storage.txt
             ${{ runner.temp }}/render-level-table-code-refs.txt
+            ${{ runner.temp }}/render-level-table-slot-refs.txt
             ${{ runner.temp }}/branch-references.txt
             ${{ runner.temp }}/actor-is-player-callers.txt
             ${{ runner.temp }}/target-profile-binding7.txt
