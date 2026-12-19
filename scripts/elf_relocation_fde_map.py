@@ -24,15 +24,15 @@ def main() -> int:
 
     frames = run("readelf", "--debug-dump=frames", a.binary)
     fdes: list[tuple[int, int]] = []
-    for block in re.split(r"(?=^\\s*[0-9a-fA-F]+ .*?FDE )", frames, flags=re.M):
-        m = re.search(r"pc=([0-9a-fA-F]+)\\.\\.([0-9a-fA-F]+)", block)
+    for block in re.split(r"(?=^\s*[0-9a-fA-F]+ .*?FDE )", frames, flags=re.M):
+        m = re.search(r"pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)", block)
         if m:
             fdes.append((int(m.group(1), 16), int(m.group(2), 16)))
 
     relocs = run("readelf", "-rW", a.binary)
     rows = []
     for line in relocs.splitlines():
-        m = re.match(r"\\s*([0-9a-fA-F]{8,16})\\s+\\S+\\s+(R_AARCH64_RELATIVE)\\s+([0-9a-fA-F]{6,16})\\s*$", line)
+        m = re.match(r"\s*([0-9a-fA-F]{8,16})\s+\S+\s+(R_AARCH64_RELATIVE)\s+([0-9a-fA-F]{6,16})\s*$", line)
         if not m:
             continue
         slot, kind, addend = int(m.group(1), 16), m.group(2), int(m.group(3), 16)
