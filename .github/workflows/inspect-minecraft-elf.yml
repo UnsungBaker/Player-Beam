@@ -504,6 +504,33 @@ jobs:
           PY
           } | tee "$REPORT"
 
+      - name: Decode relocation-table records around upstream FDE matches
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          REPORT="$RUNNER_TEMP/render-level-upstream-relocation-records.txt"
+          {
+            echo "The byte matches at file offsets 0xe857d0 and 0xe85f08 fall inside the .rela.dyn section."
+            echo "Dump neighboring 24-byte records as raw 64-bit words; field interpretation is deliberately not assumed."
+            python3 - "$BINARY" <<'PY'
+          import pathlib, struct, sys
+          data = pathlib.Path(sys.argv[1]).read_bytes()
+          for match in (0xe857d0, 0xe85f08):
+              print(f"\\n=== around file offset 0x{match:x} ===")
+              for offset in range(match - 24, match + 48, 24):
+                  if offset < 0 or offset + 24 > len(data):
+                      continue
+                  words = struct.unpack_from("<QQQ", data, offset)
+                  print(f"file+0x{offset:x}: " + " | ".join(f"0x{x:016x}" for x in words))
+          PY
+            echo
+            echo "Relocation-tool interpretation for entries mentioning the candidate addresses:"
+            readelf -rW "$BINARY" | grep -i -C 2 -E '092acc8c|092acfa8|13ad0088|13ad02f0' || true
+            echo
+            echo "Relocation section metadata:"
+            readelf -SW "$BINARY" | grep -E '\\.rela\\.dyn|\\.relr\\.dyn' || true
+          } | tee "$REPORT"
+
       - name: Find direct branches to candidate addresses
         run: python3 scripts/elf_branch_refs.py "$RUNNER_TEMP/libminecraftpe.so" | tee "$RUNNER_TEMP/branch-references.txt"
 
@@ -634,6 +661,7 @@ jobs:
             ${{ runner.temp }}/render-level-upstream-xrefs.txt
             ${{ runner.temp }}/render-level-upstream-indirect-refs.txt
             ${{ runner.temp }}/render-level-upstream-byte-context.txt
+            ${{ runner.temp }}/render-level-upstream-relocation-records.txt
             ${{ runner.temp }}/branch-references.txt
             ${{ runner.temp }}/actor-is-player-callers.txt
             ${{ runner.temp }}/target-profile-binding7.txt
