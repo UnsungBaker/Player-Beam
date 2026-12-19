@@ -253,6 +253,22 @@ jobs:
             readelf --debug-dump=frames-interp "$BINARY" 2>/dev/null | grep -i -C 8 -E '0ad69980|ad69980' || true
           } | tee "$REPORT"
 
+      - name: Inspect caller unwind ranges around RenderLevel candidate calls
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          REPORT="$RUNNER_TEMP/render-level-caller-unwind.txt"
+          {
+            echo "Unwind/FDE entries around both direct caller sites."
+            echo "A caller range helps establish the containing function boundary, not its semantic name."
+            readelf --debug-dump=frames-interp "$BINARY" 2>/dev/null |
+              grep -i -C 10 -E '092ad0d8|92ad0d8|092ad168|92ad168' || true
+            echo
+            echo "FDE entries whose PC ranges contain either call site:"
+            readelf --debug-dump=frames "$BINARY" 2>/dev/null |
+              grep -i -C 3 -E 'pc=00000000092ad0|pc=00000000092ad1' || true
+          } | tee "$REPORT"
+
       - name: Find direct branches to candidate addresses
         run: python3 scripts/elf_branch_refs.py "$RUNNER_TEMP/libminecraftpe.so" | tee "$RUNNER_TEMP/branch-references.txt"
 
@@ -376,6 +392,7 @@ jobs:
             ${{ runner.temp }}/normal-tick-dispatch-table.txt
             ${{ runner.temp }}/render-level-callers.txt
             ${{ runner.temp }}/render-level-body.txt
+            ${{ runner.temp }}/render-level-caller-unwind.txt
             ${{ runner.temp }}/branch-references.txt
             ${{ runner.temp }}/actor-is-player-callers.txt
             ${{ runner.temp }}/target-profile-binding7.txt
