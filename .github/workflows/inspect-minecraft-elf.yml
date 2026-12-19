@@ -10,7 +10,7 @@ on:
       - "scripts/elf_pattern_scan.py"
       - "scripts/elf_branch_refs.py"
       - "scripts/elf_vtable_candidates.py"
-      - "scripts/elf_table_slot_refs.py"
+      - "scripts/elf_table_slot_refs.py"\n      - "scripts/elf_relocation_fde_map.py"
       - "src/mod/GameSignatures.h"
       - "src/mod/GameSignatures_1_26_71_1.h"
       - "docs/BINARY_COMPATIBILITY.md"
@@ -586,6 +586,11 @@ jobs:
           BINARY="$RUNNER_TEMP/libminecraftpe.so"
           python3 scripts/elf_table_slot_refs.py "$BINARY" | tee "$RUNNER_TEMP/render-level-table-slot-refs.txt"
 
+      - name: Map relocation addends to unwind FDE boundaries
+        run: |
+          set -euo pipefail
+          python3 scripts/elf_relocation_fde_map.py "$RUNNER_TEMP/libminecraftpe.so" | tee "$RUNNER_TEMP/render-level-relocation-fde-map.txt"
+
       - name: Find direct branches to candidate addresses
         run: python3 scripts/elf_branch_refs.py "$RUNNER_TEMP/libminecraftpe.so" | tee "$RUNNER_TEMP/branch-references.txt"
 
@@ -719,7 +724,7 @@ jobs:
             ${{ runner.temp }}/render-level-upstream-relocation-records.txt
             ${{ runner.temp }}/render-level-upstream-relocation-storage.txt
             ${{ runner.temp }}/render-level-table-code-refs.txt
-            ${{ runner.temp }}/render-level-table-slot-refs.txt
+            ${{ runner.temp }}/render-level-table-slot-refs.txt\n            ${{ runner.temp }}/render-level-relocation-fde-map.txt
             ${{ runner.temp }}/branch-references.txt
             ${{ runner.temp }}/actor-is-player-callers.txt
             ${{ runner.temp }}/target-profile-binding7.txt
