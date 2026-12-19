@@ -599,6 +599,7 @@ jobs:
             ${{ runner.temp }}/render-level-caller-xrefs.txt
             ${{ runner.temp }}/render-level-upstream-caller.txt
             ${{ runner.temp }}/render-level-upstream-xrefs.txt
+            ${{ runner.temp }}/render-level-upstream-indirect-refs.txt
             ${{ runner.temp }}/branch-references.txt
             ${{ runner.temp }}/actor-is-player-callers.txt
             ${{ runner.temp }}/target-profile-binding7.txt
