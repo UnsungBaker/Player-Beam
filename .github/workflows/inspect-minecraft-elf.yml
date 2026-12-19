@@ -541,15 +541,7 @@ jobs:
             echo "The relocation table identifies pointer relocations; this step maps their destination slots and neighboring entries."
             echo
             echo "Relocations with destination VA in 0x13ad0000..0x13ad0400:"
-            readelf -rW "$BINARY" | awk '
-              /^[[:space:]]*[0-9a-fA-F]+[[:space:]]/ {
-                address = tolower($1)
-                sub(/^0+/, "", address)
-                if (length(address) > 0) {
-                  value = strtonum("0x" address)
-                  if (value >= 0x13ad0000 && value < 0x13ad0400) print
-                }
-              }' || true
+            readelf -rW "$BINARY" | grep -i -E '^[[:space:]]*0000000013ad0[0-3][0-9a-f]{2}[[:space:]]' || true
             echo
             echo "Raw 64-bit words from the corresponding .data.rel.ro file range."
             echo "For this ELF, .data.rel.ro VA 0x13897780 maps to file offset 0x13893780 (VA minus 0x4000)."
