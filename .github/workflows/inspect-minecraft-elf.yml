@@ -730,7 +730,8 @@ jobs:
             ${{ runner.temp }}/render-level-upstream-relocation-records.txt
             ${{ runner.temp }}/render-level-upstream-relocation-storage.txt
             ${{ runner.temp }}/render-level-table-code-refs.txt
-            ${{ runner.temp }}/render-level-table-slot-refs.txt\n            ${{ runner.temp }}/render-level-relocation-fde-map.txt
+            ${{ runner.temp }}/render-level-table-slot-refs.txt
+            ${{ runner.temp }}/render-level-relocation-fde-map.txt
             ${{ runner.temp }}/branch-references.txt
             ${{ runner.temp }}/actor-is-player-callers.txt
             ${{ runner.temp }}/candidate-caller-fdes.txt
