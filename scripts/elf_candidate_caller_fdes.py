@@ -17,10 +17,10 @@ def read_fdes(binary):
         ["readelf", "--debug-dump=frames", binary],
         check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
     ).stdout
-    blocks = re.split(r"(?=^\\s*[0-9a-fA-F]+ .*?FDE )", output, flags=re.M)
+    blocks = re.split(r"(?=^\s*[0-9a-fA-F]+ .*?FDE )", output, flags=re.M)
     ranges = []
     for block in blocks:
-        match = re.search(r"pc=([0-9a-fA-F]+)\\.\\.([0-9a-fA-F]+)", block)
+        match = re.search(r"pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)", block)
         if match:
             start, end = (int(value, 16) for value in match.groups())
             if start < end:
