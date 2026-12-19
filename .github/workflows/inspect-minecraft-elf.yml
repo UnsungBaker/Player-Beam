@@ -517,6 +517,7 @@ jobs:
             ${{ runner.temp }}/render-level-caller-unwind.txt
             ${{ runner.temp }}/render-level-containing-function.txt
             ${{ runner.temp }}/render-level-caller-xrefs.txt
+            ${{ runner.temp }}/render-level-upstream-caller.txt
             ${{ runner.temp }}/branch-references.txt
             ${{ runner.temp }}/actor-is-player-callers.txt
             ${{ runner.temp }}/target-profile-binding7.txt
