@@ -67,7 +67,7 @@ constexpr std::uintptr_t kScreenTessellator = 0xB0;
 constexpr std::uintptr_t kScreenColorHolder = 0x30;
 constexpr std::uintptr_t kShaderColorDirty = 0x10;
 constexpr std::size_t kMeshDataSize = 0x58;
-constexpr int kMobActorType = 0x100;
+constexpr int kMaxNearbyActors = 319;
 constexpr float kNearbyExtent = 30.0f;
 
 std::atomic<bool> g_enabled{false};
@@ -172,7 +172,7 @@ bool parseColor(std::string_view hex, float& red, float& green, float& blue) {
 void drawPlayerBoxes(void* levelRenderer, void* screenContext) {
     if (!g_enabled.load(std::memory_order_acquire) || !screenContext ||
         !g_tessBegin || !g_tessColor || !g_tessVertex || !g_renderMesh ||
-        !g_actorIsPlayer || !g_fetchNearby || !g_releaseBuffer) {
+        !g_fetchNearby || !g_releaseBuffer) {
         return;
     }
 
@@ -219,7 +219,7 @@ void drawPlayerBoxes(void* levelRenderer, void* screenContext) {
 
     const Vec3 extent{kNearbyExtent, kNearbyExtent, kNearbyExtent};
     NativeActorVector actors =
-        g_fetchNearby(local.actor, extent, kMobActorType);
+        g_fetchNearby(local.actor, extent, kMaxNearbyActors);
 
     struct BufferGuard {
         NativeActorVector& value;
@@ -235,26 +235,26 @@ void drawPlayerBoxes(void* levelRenderer, void* screenContext) {
 
     void* tessellator = reinterpret_cast<void*>(tessellatorAddress);
     alignas(8) char meshData[kMeshDataSize]{};
-    std::array<BoxSegment, 12> edges{};
+    std::array<BoxSegment, 5> marker{};
 
     for (auto* entry = actors.begin; entry != actors.end; ++entry) {
         void* actor = entry->actor;
-        if (!actor || actor == local.actor || !g_actorIsPlayer(actor)) continue;
+        if (!actor || actor == local.actor) continue;
 
         ActorBounds bounds{};
         if (!readActorAabb(actor, bounds) ||
-            !makePlayerBoxEdges(bounds, g_config.boxWidth, edges)) {
+            !makeEntityWaypointMarker(bounds, marker)) {
             continue;
         }
 
         g_tessBegin(tessellator, nullptr, 4,
-                    static_cast<int>(edges.size() * 2), 0);
+                    static_cast<int>(marker.size() * 2), 0);
         g_tessColor(tessellator, red, green, blue, 1.0f);
-        for (const auto& edge : edges) {
-            g_tessVertex(tessellator, edge.from.x - camera.x,
-                         edge.from.y - camera.y, edge.from.z - camera.z);
-            g_tessVertex(tessellator, edge.to.x - camera.x,
-                         edge.to.y - camera.y, edge.to.z - camera.z);
+        for (const auto& segment : marker) {
+            g_tessVertex(tessellator, segment.from.x - camera.x,
+                         segment.from.y - camera.y, segment.from.z - camera.z);
+            g_tessVertex(tessellator, segment.to.x - camera.x,
+                         segment.to.y - camera.y, segment.to.z - camera.z);
         }
         g_renderMesh(screenContext, tessellator, material, meshData);
     }
