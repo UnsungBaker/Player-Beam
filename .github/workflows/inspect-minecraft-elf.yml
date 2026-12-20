@@ -626,6 +626,22 @@ jobs:
           set -euo pipefail
           python3 scripts/elf_candidate_caller_fdes.py "$RUNNER_TEMP/libminecraftpe.so" | tee "$RUNNER_TEMP/candidate-caller-fdes.txt"
 
+      - name: Inspect selected ActorIsPlayer caller contexts
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          {
+            echo "Extended windows around selected ActorIsPlayer call sites."
+            echo "These are investigation targets, not validated player-list or hook functions."
+            for address in 0x09ece164 0x0b5a0cfc 0x0b6b7370 0x0f23dfbc 0x0f2b51c4; do
+              start=$((address - 256))
+              stop=$((address + 512))
+              echo
+              echo "=== selected caller at $address ==="
+              llvm-objdump -d --start-address="$start" --stop-address="$stop" "$BINARY"
+            done
+          } | tee "$RUNNER_TEMP/actor-is-player-selected-callers.txt"
+
       - name: Inspect full nearby-query caller lifetimes
         run: |
           set -euo pipefail
