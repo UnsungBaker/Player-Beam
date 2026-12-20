@@ -82,3 +82,41 @@ In a local world, markers should remain attached to nearby mobs and players as
 they move. If an entity disappears, its marker should disappear on the next
 render update. The first diagnostic build should avoid persistent waypoint
 storage, names, network actions, and through-wall rendering.
+
+## Additional AABB/query evidence (2026-12-20)
+
+A second direct caller at RVA 0x0857ca34 provides stronger evidence for the
+first argument and the AABB component layout. Immediately before calling the
+nearby-query routine, it passes x20 in x0, a three-float extent in x1, 64 in
+w2, and a stack output location in x8. At the start of the query callee
+(0x0f5b5c50), the code loads a pointer from [x0 + 0x238] and reads the
+three-float extent from x1. This is consistent with x0 being an actor-like
+object whose built-in AABB-shape component pointer is at offset 0x238.
+
+The FreeLook beta10 source supplied for comparison defines:
+- Actor::mStateVectorComponent = 0x230;
+- BuiltInActorComponents::mAABBShapeComponent = 8;
+- AABBShapeComponent::mAABB = 0.
+
+Its Effects.hpp reads the AABB shape pointer at actor + 0x230 + 8, then reads
+the AABB at offset zero within that component. This matches the address
+calculation currently used by Player-Beam. The match is useful corroboration,
+but FreeLook's SDK offsets are not independent proof for the exact target
+build; the target binary's own query callee is the stronger evidence for
+0x238.
+
+The same caller uses a maximum count of 64, while another caller uses 319.
+This supports treating x2 as a capacity/maximum-result argument rather than
+an actor category. The query's output is still a caller-owned 16-byte record
+array as described above.
+
+## Remaining runtime blockers
+
+The static evidence now supports the actor AABB pointer slot at +0x238 and
+the nearby-query function's actor-like first argument. It does not validate
+calling the query from Player-Beam's render callback. The observed native
+callers are in game-side logic paths, and no evidence yet establishes that
+the function is thread-safe or valid during the selected render phase.
+The exact query inclusion/range semantics and actor lifetime during the full
+draw loop also remain unverified. Therefore the 1.26.71.1 runtime gate stays
+closed and no in-game test package should be treated as ready.
