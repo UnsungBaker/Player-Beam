@@ -17,10 +17,14 @@ def read_fdes(binary):
         ["readelf", "--debug-dump=frames", binary],
         check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
     ).stdout
-    blocks = re.split(r"(?=^\s*[0-9a-fA-F]+ .*?FDE )", output, flags=re.M)
+    # GNU readelf emits each FDE and its PC range on one line. Parse lines
+    # directly rather than splitting whole frame blocks (which can fail when
+    # whitespace/newline handling differs between tool versions).
     ranges = []
-    for block in blocks:
-        match = re.search(r"pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)", block)
+    for line in output.splitlines():
+        if "FDE" not in line:
+            continue
+        match = re.search(r"\\bpc=([0-9a-fA-F]+)\\.\\.([0-9a-fA-F]+)", line)
         if match:
             start, end = (int(value, 16) for value in match.groups())
             if start < end:
@@ -34,6 +38,7 @@ def main():
     with open(binary, "rb") as stream:
         refs = elf_branch_refs.scan(stream.read())
     fdes = read_fdes(binary)
+    print(f"Parsed {len(fdes)} unwind FDE ranges.")
     for name, target in TARGETS.items():
         hits = refs.get(target, [])
         print(f"\\n=== {name} candidate 0x{target:08x}: {len(hits)} direct reference(s) ===")
