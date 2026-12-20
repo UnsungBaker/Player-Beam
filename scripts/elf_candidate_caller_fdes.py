@@ -24,7 +24,7 @@ def read_fdes(binary):
     for line in output.splitlines():
         if "FDE" not in line:
             continue
-        match = re.search(r"\\bpc=([0-9a-fA-F]+)\\.\\.([0-9a-fA-F]+)", line)
+        match = re.search(r"\bpc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)", line)
         if match:
             start, end = (int(value, 16) for value in match.groups())
             if start < end:
@@ -41,7 +41,7 @@ def main():
     print(f"Parsed {len(fdes)} unwind FDE ranges.")
     for name, target in TARGETS.items():
         hits = refs.get(target, [])
-        print(f"\\n=== {name} candidate 0x{target:08x}: {len(hits)} direct reference(s) ===")
+        print(f"\n=== {name} candidate 0x{target:08x}: {len(hits)} direct reference(s) ===")
         grouped = {}
         for source, kind in hits:
             containing = [(start, end) for start, end in fdes if start <= source < end]
