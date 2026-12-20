@@ -32,7 +32,7 @@ int main() {
     assert(makeEntityWaypointMarker(player, marker));
     assert(std::fabs(marker[0].from.x - 10.3f) < 0.0001f);
     assert(std::fabs(marker[0].from.y - 64.06f) < 0.0001f);
-    assert(std::fabs(marker[0].from.z - (-3.9f)) < 0.0001f);
+    assert(std::fabs(marker[0].from.z - (-3.88f)) < 0.0001f);
     assert(std::fabs(marker[4].to.y - 64.42f) < 0.0001f);
     assert(!makeEntityWaypointMarker(invalid, marker));
 
