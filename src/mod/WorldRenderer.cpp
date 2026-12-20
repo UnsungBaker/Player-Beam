@@ -235,22 +235,22 @@ void drawPlayerBoxes(void* levelRenderer, void* screenContext) {
 
     void* tessellator = reinterpret_cast<void*>(tessellatorAddress);
     alignas(8) char meshData[kMeshDataSize]{};
-    std::array<BoxSegment, 5> marker{};
+    std::array<BoxSegment, 12> edges{};
 
     for (auto* entry = actors.begin; entry != actors.end; ++entry) {
         void* actor = entry->actor;
-        if (!actor || actor == local.actor) continue;
+        if (!actor || actor == local.actor || !g_actorIsPlayer(actor)) continue;
 
         ActorBounds bounds{};
         if (!readActorAabb(actor, bounds) ||
-            !makeEntityWaypointMarker(bounds, marker)) {
+            !makePlayerBoxEdges(bounds, g_config.boxWidth, edges)) {
             continue;
         }
 
         g_tessBegin(tessellator, nullptr, 4,
-                    static_cast<int>(marker.size() * 2), 0);
+                    static_cast<int>(edges.size() * 2), 0);
         g_tessColor(tessellator, red, green, blue, 1.0f);
-        for (const auto& segment : marker) {
+        for (const auto& segment : edges) {
             g_tessVertex(tessellator, segment.from.x - camera.x,
                          segment.from.y - camera.y, segment.from.z - camera.z);
             g_tessVertex(tessellator, segment.to.x - camera.x,
