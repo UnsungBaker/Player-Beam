@@ -751,6 +751,7 @@ jobs:
             ${{ runner.temp }}/render-level-relocation-fde-map.txt
             ${{ runner.temp }}/branch-references.txt
             ${{ runner.temp }}/actor-is-player-callers.txt
+            ${{ runner.temp }}/actor-is-player-selected-callers.txt
             ${{ runner.temp }}/candidate-caller-fdes.txt
             ${{ runner.temp }}/target-profile-binding7.txt
             ${{ runner.temp }}/actor-fetch-caller-lifetimes.txt
