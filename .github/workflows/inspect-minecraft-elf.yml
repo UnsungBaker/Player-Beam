@@ -604,8 +604,15 @@ jobs:
           PY
           {
             echo "Direct call-site windows for ActorIsPlayer candidate."
-            echo "These windows are evidence for argument setup only; they do not prove semantic identity."
+            echo "All direct call sites are retained in actor-is-player-call-sites.txt."
+            echo "To keep the inspection bounded, disassemble only the first 8 representative sites."
+            count=0
             while read -r address kind; do
+              count=$((count + 1))
+              if [ "$count" -gt 8 ]; then
+                echo "Remaining call-site windows deferred ($(( $(wc -l < "$RUNNER_TEMP/actor-is-player-call-sites.txt") - 8 )) sites); addresses remain in the call-site list."
+                break
+              fi
               start=$((address - 96))
               stop=$((address + 128))
               echo
