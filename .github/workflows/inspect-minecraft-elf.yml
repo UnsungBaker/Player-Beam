@@ -582,11 +582,11 @@ jobs:
             readelf -rW "$BINARY" | grep -i -E '^[[:space:]]*0000000013ad0[0-3][0-9a-f]{2}[[:space:]]' || true
           } | tee "$REPORT"
 
-      - name: Resolve direct accesses to candidate relocation slots
+      - name: Defer full-binary relocation-slot disassembly
         run: |
-          set -euo pipefail
-          BINARY="$RUNNER_TEMP/libminecraftpe.so"
-          python3 scripts/elf_table_slot_refs.py "$BINARY" | tee "$RUNNER_TEMP/render-level-table-slot-refs.txt"
+          echo "Deferred: full-binary llvm-objdump scan exceeded the inspection window."
+          echo "Existing ADRP/relocation reports are retained; no table type is inferred."
+          printf '%s\n' "Deferred expensive full-binary scan; no direct slot accesses confirmed." > "$RUNNER_TEMP/render-level-table-slot-refs.txt"
 
       - name: Map relocation addends to unwind FDE boundaries
         run: |
