@@ -21,13 +21,19 @@ struct ActorBounds {
     BoxVec3 max;
 };
 
+inline bool validActorBounds(const ActorBounds& bounds) {
+    return std::isfinite(bounds.min.x) && std::isfinite(bounds.min.y) &&
+           std::isfinite(bounds.min.z) && std::isfinite(bounds.max.x) &&
+           std::isfinite(bounds.max.y) && std::isfinite(bounds.max.z) &&
+           bounds.max.x > bounds.min.x && bounds.max.y > bounds.min.y &&
+           bounds.max.z > bounds.min.z;
+}
+
 inline bool makePlayerBoxEdges(const ActorBounds& bounds, float width,
                                std::array<BoxSegment, 12>& edges) {
-    if (!std::isfinite(width) || width <= 0.0f) return false;
-    if (!std::isfinite(bounds.min.x) || !std::isfinite(bounds.min.y) ||
-        !std::isfinite(bounds.min.z) || !std::isfinite(bounds.max.x) ||
-        !std::isfinite(bounds.max.y) || !std::isfinite(bounds.max.z)) return false;
-    if (bounds.max.y <= bounds.min.y) return false;
+    if (!std::isfinite(width) || width <= 0.0f || !validActorBounds(bounds)) {
+        return false;
+    }
 
     const float half = width * 0.5f;
     const float centerX = (bounds.min.x + bounds.max.x) * 0.5f;
@@ -55,6 +61,33 @@ inline bool makePlayerBoxEdges(const ActorBounds& bounds, float width,
         {topC, topD}, {topD, topA},
         {bottomA, topA}, {bottomB, topB},
         {bottomC, topC}, {bottomD, topD}
+    }};
+    return true;
+}
+
+inline bool makeEntityWaypointMarker(const ActorBounds& bounds,
+                                     std::array<BoxSegment, 5>& segments) {
+    if (!validActorBounds(bounds)) return false;
+
+    constexpr float radius = 0.18f;
+    constexpr float markerY = 0.06f;
+    constexpr float stemHeight = 0.36f;
+    const float centerX = (bounds.min.x + bounds.max.x) * 0.5f;
+    const float centerZ = (bounds.min.z + bounds.max.z) * 0.5f;
+    const float y = bounds.min.y + markerY;
+
+    const BoxVec3 north{centerX, y, centerZ - radius};
+    const BoxVec3 east{centerX + radius, y, centerZ};
+    const BoxVec3 south{centerX, y, centerZ + radius};
+    const BoxVec3 west{centerX - radius, y, centerZ};
+    const BoxVec3 stemTop{centerX, y + stemHeight, centerZ};
+
+    segments = {{
+        {north, east},
+        {east, south},
+        {south, west},
+        {west, north},
+        {{centerX, y, centerZ}, stemTop}
     }};
     return true;
 }
