@@ -565,22 +565,15 @@ jobs:
             readelf -SW "$BINARY" | grep -E 'data.rel.ro|rela.dyn' || true
           } | tee "$REPORT"
 
-      - name: Trace code references to RenderLevel relocation table
+      - name: Defer full-binary relocation-table code-reference scan
         run: |
-          set -euo pipefail
-          BINARY="$RUNNER_TEMP/libminecraftpe.so"
-          REPORT="$RUNNER_TEMP/render-level-table-code-refs.txt"
-          {
-            echo "Candidate .data.rel.ro table page: 0x13ad0000."
-            echo "Interesting relocated slots: 0x13ad0080 -> 0x092acc8c and 0x13ad02e0 -> 0x092acfac."
-            echo "Find executable ADRP references to the table page and inspect nearby address calculations/loads."
-            echo "A page reference alone does not prove the exact slot is read or establish the table's type."
-            llvm-objdump -d --print-imm-hex "$BINARY" |
-              grep -i -B 5 -A 8 -E 'adrp[[:space:]]+x[0-9]+, 0x0?13ad0000' || true
-            echo
-            echo "Relocation entries in the table neighborhood for cross-checking:"
-            readelf -rW "$BINARY" | grep -i -E '^[[:space:]]*0000000013ad0[0-3][0-9a-f]{2}[[:space:]]' || true
-          } | tee "$REPORT"
+          echo "Deferred: full-binary llvm-objdump scan exceeded the inspection window."
+          echo "Relocation storage and unwind-boundary reports remain available."
+          echo "No table type or exact slot access is inferred."
+          printf '%s\\n' "Deferred expensive full-binary code-reference scan; exact slot accesses remain unconfirmed." > "$RUNNER_TEMP/render-level-table-code-refs.txt"
+          readelf -rW "$RUNNER_TEMP/libminecraftpe.so" |
+            grep -i -E '^[[:space:]]*0000000013ad0[0-3][0-9a-f]{2}[[:space:]]' |
+            tee "$RUNNER_TEMP/render-level-table-relocations.txt" || true
 
       - name: Defer full-binary relocation-slot disassembly
         run: |
