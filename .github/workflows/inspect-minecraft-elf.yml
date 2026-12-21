@@ -15,6 +15,7 @@ on:
       - "scripts/elf_relocation_fde_map.py"
       - "scripts/elf_page_slot_refs.py"
       - "scripts/elf_capstone_slot_refs.py"
+      - "scripts/elf_indirect_slot_xrefs.py"
       - "src/mod/GameSignatures.h"
       - "src/mod/GameSignatures_1_26_71_1.h"
       - "docs/BINARY_COMPATIBILITY.md"
@@ -599,6 +600,11 @@ jobs:
           python3 scripts/elf_capstone_slot_refs.py "$RUNNER_TEMP/libminecraftpe.so" --page 0x13ad0000 --slots 0x80,0x2e0 --window 96 | tee "$RUNNER_TEMP/render-level-capstone-slot-refs.txt"
             tee "$RUNNER_TEMP/render-level-capstone-slot-refs.txt"
 
+      - name: Scan relocation-aware indirect references to RenderLevel slots
+        run: |
+          set -euo pipefail
+          python3 scripts/elf_indirect_slot_xrefs.py "$RUNNER_TEMP/libminecraftpe.so" --slots 0x13ad0080,0x13ad02e0 --window 128 | tee "$RUNNER_TEMP/render-level-indirect-slot-xrefs.txt"
+
       - name: Map relocation addends to unwind FDE boundaries
         run: |
           set -euo pipefail
@@ -750,6 +756,7 @@ jobs:
             ${{ runner.temp }}/render-level-table-slot-refs.txt
             ${{ runner.temp }}/render-level-page-slot-refs.txt
             ${{ runner.temp }}/render-level-capstone-slot-refs.txt
+            ${{ runner.temp }}/render-level-indirect-slot-xrefs.txt
             ${{ runner.temp }}/render-level-relocation-fde-map.txt
             ${{ runner.temp }}/branch-references.txt
             ${{ runner.temp }}/actor-is-player-callers.txt
