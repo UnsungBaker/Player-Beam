@@ -706,6 +706,66 @@ jobs:
           PY
           )
 
+      - name: Inspect exact function ranges and unresolved ABI helpers
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          REPORT="$RUNNER_TEMP/focused-function-followup.txt"
+          {
+            echo "Focused exact-build follow-up for 1.26.71.1."
+            echo "FDE ranges establish code boundaries only; they do not prove semantic identity or thread affinity."
+            python3 - "$BINARY" <<'PY'
+          import re, subprocess, sys
+          binary = sys.argv[1]
+          targets = {
+              "nearby normal-result cleanup": 0x08084564,
+              "nearby exception-result cleanup": 0x07fe02e4,
+              "TessellatorBegin candidate": 0x0a1ed7d0,
+              "TessellatorColor candidate": 0x0a1edd84,
+              "TessellatorVertex candidate": 0x0a1ee020,
+              "RenderMesh candidate": 0x0ad31764,
+              "ActorIsPlayer candidate": 0x0f5909e0,
+          }
+          frames = subprocess.run(
+              ["readelf", "--debug-dump=frames", binary], check=True,
+              text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+          ).stdout
+          blocks = re.split(r"(?=^\\s*[0-9a-fA-F]+ .*?FDE )", frames, flags=re.M)
+          for label, target in targets.items():
+              print(f"\\n=== {label}: 0x{target:08x} ===")
+              match_range = None
+              for block in blocks:
+                  match = re.search(r"pc=([0-9a-fA-F]+)\\.\\.([0-9a-fA-F]+)", block)
+                  if not match:
+                      continue
+                  start, end = (int(value, 16) for value in match.groups())
+                  if start <= target < end:
+                      match_range = (start, end, block)
+                      break
+              if match_range:
+                  start, end, block = match_range
+                  print(f"FDE: 0x{start:08x}..0x{end:08x}")
+                  print(block.rstrip())
+                  dis = subprocess.run(
+                      ["llvm-objdump", "-d", f"--start-address=0x{start:x}",
+                       f"--stop-address=0x{end:x}", binary],
+                      check=True, text=True, stdout=subprocess.PIPE
+                  ).stdout
+                  print(dis)
+              else:
+                  print("No containing FDE found; showing bounded context only.")
+                  dis = subprocess.run(
+                      ["llvm-objdump", "-d", f"--start-address=0x{target-0x100:x}",
+                       f"--stop-address=0x{target+0x300:x}", binary],
+                      check=True, text=True, stdout=subprocess.PIPE
+                  ).stdout
+                  print(dis)
+          PY
+            echo
+            echo "=== Render-related thread-name strings (leads only; not proof of execution thread) ==="
+            strings -a "$BINARY" | grep -Ei 'RenderThread|Render Thread|render thread|GameThread|MinecraftRender|render.?thread' | head -n 120 || true
+          } | tee "$REPORT"
+
       - name: Inspect hash and ELF metadata
         run: |
           set -euo pipefail
