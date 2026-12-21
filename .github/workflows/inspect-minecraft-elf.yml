@@ -730,12 +730,12 @@ jobs:
               ["readelf", "--debug-dump=frames", binary], check=True,
               text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
           ).stdout
-          blocks = re.split(r"(?=^\\s*[0-9a-fA-F]+ .*?FDE )", frames, flags=re.M)
+          blocks = re.split(r"(?=^\s*[0-9a-fA-F]+ .*?FDE )", frames, flags=re.M)
           for label, target in targets.items():
-              print(f"\\n=== {label}: 0x{target:08x} ===")
+              print(f"\n=== {label}: 0x{target:08x} ===")
               match_range = None
               for block in blocks:
-                  match = re.search(r"pc=([0-9a-fA-F]+)\\.\\.([0-9a-fA-F]+)", block)
+                  match = re.search(r"pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)", block)
                   if not match:
                       continue
                   start, end = (int(value, 16) for value in match.groups())
@@ -790,6 +790,7 @@ jobs:
           name: minecraft-elf-report
           path: |
             ${{ runner.temp }}/elf-report.txt
+            ${{ runner.temp }}/focused-function-followup.txt
             ${{ runner.temp }}/signature-scan.txt
             ${{ runner.temp }}/local-player-disassembly.txt
             ${{ runner.temp }}/client-instance-rtti-vtable.txt
