@@ -13,6 +13,7 @@ on:
       - "scripts/elf_table_slot_refs.py"
       - "scripts/elf_candidate_caller_fdes.py"
       - "scripts/elf_relocation_fde_map.py"
+      - "scripts/elf_page_slot_refs.py"
       - "src/mod/GameSignatures.h"
       - "src/mod/GameSignatures_1_26_71_1.h"
       - "docs/BINARY_COMPATIBILITY.md"
@@ -580,6 +581,13 @@ jobs:
           echo "Deferred: full-binary llvm-objdump scan exceeded the inspection window."
           echo "Existing ADRP/relocation reports are retained; no table type is inferred."
           printf '%s\n' "Deferred expensive full-binary scan; no direct slot accesses confirmed." > "$RUNNER_TEMP/render-level-table-slot-refs.txt"
+
+      - name: Scan code references to RenderLevel dispatch-table candidates
+        run: |
+          set -euo pipefail
+          python3 scripts/elf_page_slot_refs.py "$RUNNER_TEMP/libminecraftpe.so" \
+            --page 0x13ad0000 --slots 0x80,0x2e0 --window 28 |
+            tee "$RUNNER_TEMP/render-level-page-slot-refs.txt"
 
       - name: Map relocation addends to unwind FDE boundaries
         run: |
