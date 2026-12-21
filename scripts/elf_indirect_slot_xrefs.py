@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""AArch64 static xref triage for relocation-backed function-pointer slots.
-
-Tracks simple ADRP/ADD/MOV/LDR expressions within straight-line windows,
-including values loaded from R_AARCH64_RELATIVE relocation slots. Reports
-indirect BLR uses of known relocated targets. This is not a CFG proof and
-cannot establish class identity, render-thread identity, or hook safety.
-"""
+"""Static AArch64 xref triage for selected relocation-backed function slots."""
 from __future__ import annotations
 import argparse
 import struct
@@ -15,33 +9,31 @@ from capstone.arm64 import ARM64_OP_IMM, ARM64_OP_MEM, ARM64_OP_REG
 PT_LOAD, PF_X, SHT_RELA, R_AARCH64_RELATIVE = 1, 1, 4, 1027
 MASK64 = (1 << 64) - 1
 
-def elf_layout(data):
+def parse_elf(data):
     if data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
         raise ValueError("expected ELF64 little-endian")
     phoff = struct.unpack_from("<Q", data, 32)[0]
     phentsz, phnum = struct.unpack_from("<HH", data, 54)
     shoff = struct.unpack_from("<Q", data, 40)[0]
     shentsz, shnum = struct.unpack_from("<HH", data, 58)
-    executable = []
+    executable, relocations = [], {}
     for i in range(phnum):
-        o = phoff + i * phentsz
-        typ, flags = struct.unpack_from("<II", data, o)
+        off = phoff + i * phentsz
+        typ, flags = struct.unpack_from("<II", data, off)
         if typ == PT_LOAD and flags & PF_X:
-            fileoff, va, _, filesz = struct.unpack_from("<QQQQ", data, o + 8)
+            fileoff, va, _, filesz = struct.unpack_from("<QQQQ", data, off + 8)
             executable.append((va, data[fileoff:fileoff + filesz]))
-    relocs = {}
     for i in range(shnum):
-        o = shoff + i * shentsz
-        typ = struct.unpack_from("<I", data, o + 4)[0]
-        if typ != SHT_RELA:
+        off = shoff + i * shentsz
+        if struct.unpack_from("<I", data, off + 4)[0] != SHT_RELA:
             continue
-        fileoff, size = struct.unpack_from("<QQ", data, o + 24)
-        entsz = struct.unpack_from("<Q", data, o + 56)[0] or 24
+        fileoff, size = struct.unpack_from("<QQ", data, off + 24)
+        entsz = struct.unpack_from("<Q", data, off + 56)[0] or 24
         for p in range(fileoff, min(fileoff + size, len(data)) - 23, entsz):
             slot, info, addend = struct.unpack_from("<QQq", data, p)
             if (info & 0xffffffff) == R_AARCH64_RELATIVE:
-                relocs[slot] = addend & MASK64
-    return executable, relocs
+                relocations[slot] = addend & MASK64
+    return executable, relocations
 
 def main():
     ap = argparse.ArgumentParser()
@@ -51,68 +43,67 @@ def main():
     args = ap.parse_args()
     targets = {int(x, 0) for x in args.slots.split(",") if x}
     data = open(args.elf, "rb").read()
-    segments, relocations = elf_layout(data)
+    segments, relocations = parse_elf(data)
     md = Cs(CS_ARCH_ARM64, CS_MODE_ARM)
     md.detail = True
     page_refs, slot_loads, indirect_calls = [], [], []
     for base, code in segments:
-        tracked = {}
-        age = {}
+        # Register state: register -> (known value, relocation-slot provenance).
+        tracked, age = {}, {}
         for ins in md.disasm(code, base):
             mnem, ops = ins.mnemonic.lower(), ins.operands
             try:
-                reads, writes = ins.regs_access()
+                _, writes = ins.regs_access()
             except Exception:
-                reads, writes = (), ()
-            write_names = {ins.reg_name(r) for r in writes}
+                writes = ()
+            written = {ins.reg_name(r) for r in writes}
             handled = set()
-
             if mnem == "adrp" and len(ops) >= 2 and ops[0].type == ARM64_OP_REG and ops[1].type == ARM64_OP_IMM:
                 dst, value = ins.reg_name(ops[0].reg), int(ops[1].imm) & MASK64
-                tracked[dst], age[dst] = value, 0
+                tracked[dst], age[dst] = (value, None), 0
                 page_refs.append((ins.address, value))
                 handled.add(dst)
             elif mnem in ("add", "sub") and len(ops) >= 3 and ops[0].type == ARM64_OP_REG and ops[1].type == ARM64_OP_REG and ops[2].type == ARM64_OP_IMM:
                 dst, src = ins.reg_name(ops[0].reg), ins.reg_name(ops[1].reg)
                 if src in tracked:
-                    tracked[dst] = (tracked[src] + (int(ops[2].imm) if mnem == "add" else -int(ops[2].imm))) & MASK64
-                    age[dst] = age[src]
+                    value, origin = tracked[src]
+                    delta = int(ops[2].imm) * (1 if mnem == "add" else -1)
+                    tracked[dst], age[dst] = ((value + delta) & MASK64, origin), age[src]
                     handled.add(dst)
             elif mnem in ("mov", "orr") and len(ops) >= 2 and ops[0].type == ARM64_OP_REG and ops[1].type == ARM64_OP_REG:
                 dst, src = ins.reg_name(ops[0].reg), ins.reg_name(ops[1].reg)
                 if src in tracked:
                     tracked[dst], age[dst] = tracked[src], age[src]
                     handled.add(dst)
-
             for op in ops:
                 if op.type != ARM64_OP_MEM or not op.mem.base:
                     continue
-                b = ins.reg_name(op.mem.base)
-                if b not in tracked:
+                base_reg = ins.reg_name(op.mem.base)
+                if base_reg not in tracked:
                     continue
-                address = (tracked[b] + int(op.mem.disp)) & MASK64
+                base_value, _ = tracked[base_reg]
+                address = (base_value + int(op.mem.disp)) & MASK64
                 if op.mem.index:
-                    idx = ins.reg_name(op.mem.index)
-                    if idx in tracked:
-                        address = (address + tracked[idx] * max(1, int(op.mem.scale))) & MASK64
-                    else:
+                    index_reg = ins.reg_name(op.mem.index)
+                    if index_reg not in tracked:
                         continue
+                    index_value, _ = tracked[index_reg]
+                    address = (address + index_value * max(1, int(op.mem.scale))) & MASK64
                 if mnem.startswith(("ldr", "ldur", "ldtr")) and op is ops[-1] and ops[0].type == ARM64_OP_REG:
                     dst = ins.reg_name(ops[0].reg)
                     if address in relocations:
-                        tracked[dst] = relocations[address]
-                        age[dst] = age.get(b, 0)
+                        tracked[dst] = (relocations[address], address)
+                        age[dst] = age.get(base_reg, 0)
                         handled.add(dst)
                     if address in targets:
                         slot_loads.append((ins.address, address, dst, relocations.get(address)))
                 elif address in targets:
-                    slot_loads.append((ins.address, address, "", relocations.get(address)))
-
+                    slot_loads.append((ins.address, address, "?", relocations.get(address)))
             if mnem == "blr" and ops and ops[0].type == ARM64_OP_REG:
                 reg = ins.reg_name(ops[0].reg)
-                if reg in tracked and tracked[reg] in relocations.values():
-                    indirect_calls.append((ins.address, reg, tracked[reg]))
-            for reg in write_names:
+                if reg in tracked and tracked[reg][1] in targets:
+                    indirect_calls.append((ins.address, reg, tracked[reg][0], tracked[reg][1]))
+            for reg in written:
                 if reg not in handled:
                     tracked.pop(reg, None)
                     age.pop(reg, None)
@@ -121,24 +112,22 @@ def main():
                 if age[reg] > args.window:
                     tracked.pop(reg, None)
                     age.pop(reg, None)
-            if mnem in ("b", "br", "blr", "ret", "cbz", "cbnz", "tbz", "tbnz"):
+            if mnem in ("b", "bl", "br", "blr", "ret", "cbz", "cbnz", "tbz", "tbnz"):
                 tracked.clear()
                 age.clear()
-
-    print("Static AArch64 xref triage; no hook-safety or thread claims.")
+    print("Static AArch64 triage only; not proof of vtable identity or hook safety.")
     print("Target slots:", ", ".join(hex(x) for x in sorted(targets)))
     print(f"ADRP instructions scanned: {len(page_refs)}")
     for pc, page in page_refs:
-        if page & ~0xfff in {x & ~0xfff for x in targets}:
-            print(f"ADRP relevant page at {pc:#x} -> {page:#x}")
+        if any((page & ~0xfff) == (slot & ~0xfff) for slot in targets):
+            print(f"  ADRP {pc:#x} -> page {page:#x}")
     print(f"Exact target-slot loads: {len(slot_loads)}")
     for pc, slot, reg, value in slot_loads:
-        print(f"  {pc:#x}: load {slot:#x} into {reg or '?'}; relocation addend={value!r}")
-    print(f"Indirect calls through relocation-derived values: {len(indirect_calls)}")
-    for pc, reg, target in indirect_calls:
-        print(f"  {pc:#x}: BLR {reg}, target={target:#x}")
-    print("Limit: straight-line dataflow only; aliases, CFG joins, GOT chains and indexed expressions may be missed.")
-    print("A hit is a candidate xref, not proof of dispatch semantics or a safe render callback.")
+        print(f"  {pc:#x}: {slot:#x} -> {reg}, relocation addend={value!r}")
+    print(f"Indirect calls loaded from target slots: {len(indirect_calls)}")
+    for pc, reg, target, slot in indirect_calls:
+        print(f"  {pc:#x}: BLR {reg}, target={target:#x}, source-slot={slot:#x}")
+    print("Limit: straight-line tracking only; indexed addressing, aliases, CFG joins and GOT chains may be missed.")
 
 if __name__ == "__main__":
     main()
