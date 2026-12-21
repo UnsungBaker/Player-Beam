@@ -14,6 +14,7 @@ on:
       - "scripts/elf_candidate_caller_fdes.py"
       - "scripts/elf_relocation_fde_map.py"
       - "scripts/elf_page_slot_refs.py"
+      - "scripts/elf_capstone_slot_refs.py"
       - "src/mod/GameSignatures.h"
       - "src/mod/GameSignatures_1_26_71_1.h"
       - "docs/BINARY_COMPATIBILITY.md"
@@ -24,10 +25,13 @@ permissions:
 jobs:
   inspect:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Install Capstone scanner dependency
+        run: python3 -m pip install --user capstone
 
       - name: Download release binary
         run: |
@@ -589,6 +593,13 @@ jobs:
             --page 0x13ad0000 --slots 0x80,0x2e0 --window 28 |
             tee "$RUNNER_TEMP/render-level-page-slot-refs.txt"
 
+      - name: Broad Capstone scan for references to candidate slots
+        run: |
+          set -euo pipefail
+          python3 scripts/elf_capstone_slot_refs.py "$RUNNER_TEMP/libminecraftpe.so" \\
+            --page 0x13ad0000 --slots 0x80,0x2e0 --window 96 |
+            tee "$RUNNER_TEMP/render-level-capstone-slot-refs.txt"
+
       - name: Map relocation addends to unwind FDE boundaries
         run: |
           set -euo pipefail
@@ -739,6 +750,7 @@ jobs:
             ${{ runner.temp }}/render-level-table-code-refs.txt
             ${{ runner.temp }}/render-level-table-slot-refs.txt
             ${{ runner.temp }}/render-level-page-slot-refs.txt
+            ${{ runner.temp }}/render-level-capstone-slot-refs.txt
             ${{ runner.temp }}/render-level-relocation-fde-map.txt
             ${{ runner.temp }}/branch-references.txt
             ${{ runner.temp }}/actor-is-player-callers.txt
