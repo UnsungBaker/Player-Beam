@@ -596,8 +596,7 @@ jobs:
       - name: Broad Capstone scan for references to candidate slots
         run: |
           set -euo pipefail
-          python3 scripts/elf_capstone_slot_refs.py "$RUNNER_TEMP/libminecraftpe.so" \\
-            --page 0x13ad0000 --slots 0x80,0x2e0 --window 96 |
+          python3 scripts/elf_capstone_slot_refs.py "$RUNNER_TEMP/libminecraftpe.so" --page 0x13ad0000 --slots 0x80,0x2e0 --window 96 | tee "$RUNNER_TEMP/render-level-capstone-slot-refs.txt"
             tee "$RUNNER_TEMP/render-level-capstone-slot-refs.txt"
 
       - name: Map relocation addends to unwind FDE boundaries
