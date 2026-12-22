@@ -1,0 +1,129 @@
+name: Inspect Tessellator Callers
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/inspect-tessellator-callers.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install LLVM tools
+        run: |
+          if ! command -v llvm-objdump >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y llvm
+          fi
+
+      - name: Download and verify exact Minecraft ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+          echo "Verified exact target ELF."
+
+      - name: Inspect rendering-related candidate callers
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/tessellator-callers.txt"
+          import re
+          import subprocess
+          import sys
+
+          binary = sys.argv[1]
+          targets = {
+              "Begin candidate": 0x0a1ed7d0,
+              "Color candidate": 0x0a1edd84,
+              "Vertex candidate": 0x0a1ee020,
+              "RenderMesh candidate": 0x0ad31764,
+          }
+          frames = subprocess.run(
+              ["readelf", "--debug-dump=frames", binary], check=True,
+              text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+          ).stdout
+          blocks = re.split(r"(?=^\s*[0-9a-fA-F]+ .*?FDE )", frames, flags=re.M)
+          fdes = []
+          for block in blocks:
+              match = re.search(r"pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)", block)
+              if match:
+                  fdes.append((int(match.group(1), 16), int(match.group(2), 16), block))
+
+          dis = subprocess.run(
+              ["llvm-objdump", "-d", "--print-imm-hex", binary],
+              check=True, text=True, stdout=subprocess.PIPE
+          ).stdout
+          call_pattern = re.compile(
+              r"^\s*([0-9a-fA-F]+):.*?\b(bl|b)\s+0x0*([0-9a-fA-F]+)", re.I
+          )
+          refs = {target: [] for target in targets.values()}
+          for line in dis.splitlines():
+              m = call_pattern.search(line)
+              if m:
+                  src, kind, dst = m.groups()
+                  dst = int(dst, 16)
+                  if dst in refs:
+                      refs[dst].append((int(src, 16), kind.upper(), line.strip()))
+
+          seen = set()
+          print("Exact target ELF verified by SHA-256 and Build ID.")
+          for label, target in targets.items():
+              print(f"\n=== {label} 0x{target:08x} ===")
+              candidates = [
+                  item for item in refs[target]
+                  if 0x0a000000 <= item[0] < 0x0b000000
+              ]
+              print(f"Direct refs in 0x0a000000..0x0affffff: {len(candidates)}")
+              for source, kind, line in candidates[:30]:
+                  owner = next(
+                      ((start, end, block) for start, end, block in fdes
+                       if start <= source < end), None
+                  )
+                  print(f"\nCALLSITE 0x{source:08x}: {line}")
+                  if not owner:
+                      print("No FDE found for callsite.")
+                      continue
+                  start, end, _ = owner
+                  key = (start, end)
+                  if key in seen:
+                      print(f"Caller FDE already printed: 0x{start:08x}..0x{end:08x}")
+                      continue
+                  seen.add(key)
+                  print(f"CALLER FDE: 0x{start:08x}..0x{end:08x}")
+                  caller = subprocess.run(
+                      ["llvm-objdump", "-d", f"--start-address=0x{start:x}",
+                       f"--stop-address=0x{end:x}", binary],
+                      check=True, text=True, stdout=subprocess.PIPE
+                  ).stdout
+                  lines = caller.splitlines()
+                  idx = next((i for i, value in enumerate(lines)
+                              if re.search(rf"^\s*{source:x}:", value)), None)
+                  if idx is None:
+                      print(caller)
+                  else:
+                      lo, hi = max(0, idx-18), min(len(lines), idx+8)
+                      print("\n".join(lines[lo:hi]))
+          PY
+
+      - name: Upload caller report
+        uses: actions/upload-artifact@v4
+        with:
+          name: tessellator-caller-context
+          path: ${{ runner.temp }}/tessellator-callers.txt
+          if-no-files-found: error
+          retention-days: 7
