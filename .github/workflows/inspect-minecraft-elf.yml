@@ -853,6 +853,73 @@ jobs:
             readelf -l "$BINARY" | grep -E "LOAD|GNU_RELRO|GNU_STACK" || true
           } | tee "$REPORT"
 
+      - name: Trace RenderMesh x3 downstream helper
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          REPORT="$RUNNER_TEMP/render-mesh-x3-downstream.txt"
+          {
+            echo "Trace original RenderMesh x3 through helper 0x0a1efd2c."
+            echo "Downstream targets: 0x1174474c, 0x1173ba2c, 0x117467fc."
+            python3 - "$BINARY" <<'PY'
+          import re, subprocess, sys
+          binary = sys.argv[1]
+          targets = {
+              "x3 consumer candidate": 0x1174474c,
+              "follow-up candidate": 0x1173ba2c,
+              "cleanup candidate": 0x117467fc,
+          }
+          frames = subprocess.run(
+              ["readelf", "--debug-dump=frames", binary], check=True,
+              text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+          ).stdout
+          blocks = re.split(r"(?=^\\s*[0-9a-fA-F]+ .*?FDE )", frames, flags=re.M)
+          for label, target in targets.items():
+              print(f"\\n=== {label}: 0x{target:08x} ===")
+              for block in blocks:
+                  match = re.search(r"pc=([0-9a-fA-F]+)\\.\\.([0-9a-fA-F]+)", block)
+                  if not match:
+                      continue
+                  start, end = (int(value, 16) for value in match.groups())
+                  if start <= target < end:
+                      print(f"FDE: 0x{start:08x}..0x{end:08x}")
+                      print(block.rstrip())
+                      dis = subprocess.run(
+                          ["llvm-objdump", "-d", f"--start-address=0x{start:x}",
+                           f"--stop-address=0x{end:x}", binary],
+                          check=True, text=True, stdout=subprocess.PIPE
+                      ).stdout
+                      print(dis)
+                      break
+              else:
+                  print("No containing FDE found.")
+          PY
+            echo
+            echo "=== Direct branch references to downstream targets ==="
+            python3 - "$BINARY" <<'PY'
+          import re, subprocess, sys
+          binary = sys.argv[1]
+          targets = {0x1174474c, 0x1173ba2c, 0x117467fc}
+          output = subprocess.run(
+              ["llvm-objdump", "-d", "--print-imm-hex", binary],
+              check=True, text=True, stdout=subprocess.PIPE
+          ).stdout
+          pattern = re.compile(r"^\\s*([0-9a-fA-F]+):.*?\\b(bl|b)\\s+0x0*([0-9a-fA-F]+)", re.I)
+          found = {target: [] for target in targets}
+          for line in output.splitlines():
+              match = pattern.search(line)
+              if match:
+                  source, kind, destination = match.groups()
+                  destination = int(destination, 16)
+                  if destination in found:
+                      found[destination].append((int(source, 16), kind.upper(), line.strip()))
+          for target in sorted(targets):
+              print(f"\\n0x{target:08x}: {len(found[target])} direct branch references")
+              for source, kind, line in found[target][:200]:
+                  print(f"  source=0x{source:08x} {kind} | {line}")
+          PY
+          } | tee "$REPORT"
+
       - name: Save inspection report
         uses: actions/upload-artifact@v4
         with:
@@ -896,5 +963,6 @@ jobs:
             ${{ runner.temp }}/target-profile-binding7.txt
             ${{ runner.temp }}/actor-fetch-caller-lifetimes.txt
             ${{ runner.temp }}/nearby-result-cleanup.txt
+            ${{ runner.temp }}/render-mesh-x3-downstream.txt
           if-no-files-found: error
           retention-days: 7
