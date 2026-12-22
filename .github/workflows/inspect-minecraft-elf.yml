@@ -871,6 +871,12 @@ jobs:
             done
           } | tee "$REPORT"
           {
+            echo
+            echo "=== Full downstream helper body 0x11747700..0x11747b80 ==="
+            echo "This extends beyond the previous 768-byte excerpt to track the forwarded x6 value (original RenderMesh x3)."
+            llvm-objdump -d --print-imm-hex --start-address=0x11747700 --stop-address=0x11747b80 "$BINARY"
+          } | tee -a "$REPORT"
+          {
             echo "Direct branch instructions targeting downstream candidates:"
             llvm-objdump -d --print-imm-hex "$BINARY" |
               grep -i -E '(^|[[:space:]])(bl|b)[[:space:]]+0x0*(11747590|1174474c|1173ba2c|117467fc)([[:space:]]|$)' || true
