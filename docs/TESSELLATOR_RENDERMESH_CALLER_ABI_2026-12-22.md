@@ -19,7 +19,7 @@ A caller at `0x0a0698a0..0x0a0698c8` uses:
 - `w3 = 24`
 - `w4 = 0`
 
-It immediately calls the color candidate `0x0a1edd84` with `x0 = x22` and float channels in `s0..s3`. This supports the candidate's x0 object and integer-register argument positions. The inspected body stores w2 at object +0x8 and w3 at +0x170. The exact enum meaning of mode 1 and the semantic meaning of w4 are not independently named, but the call ABI shape is corroborated.
+It immediately calls the color candidate `0x0a1edd84` with `x0 = x22` and float channels in `s0..s3`. This supports the candidate's x0 object and integer-register argument positions. The inspected body stores w2 at object +0x8 and w3 at +0x170. The exact enum meaning of mode 1 and the semantic meaning of w4 are not independently named, but the call ABI shape is corroborated. **Important source mismatch:** the current Player-Beam renderer calls this candidate with mode value 4, while this exact-build caller uses 1 for its corresponding begin/configuration sequence. Do not carry the old literal 4 into an exact-build profile; resolve the primitive-mode mapping before any runtime wiring.
 
 Other call sites use the same register positions with varying counts (for example w3=48). x1 is not consumed in the candidate body; callers do not provide evidence that it is semantically required.
 
