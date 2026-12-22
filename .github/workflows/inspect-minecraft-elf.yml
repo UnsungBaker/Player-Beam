@@ -766,6 +766,75 @@ jobs:
             strings -a "$BINARY" | grep -Ei 'RenderThread|Render Thread|render thread|GameThread|MinecraftRender|render.?thread' | head -n 120 || true
           } | tee "$REPORT"
 
+      - name: Recheck Tessellator candidates and direct call sites
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          REPORT="$RUNNER_TEMP/tessellator-candidate-recheck.txt"
+          {
+            echo "Exact-build recheck after FDE inspection exposed candidate misidentification."
+            echo "Candidate addresses are leads only; disassembly labels are not semantic proof."
+            python3 - "$BINARY" <<'PY'
+          import re, subprocess, sys
+          binary = sys.argv[1]
+          targets = {
+              "candidate called by RenderMesh": 0x0a1efd2c,
+              "previous TessellatorBegin candidate": 0x0a1ed7d0,
+              "TessellatorColor candidate": 0x0a1edd84,
+              "TessellatorVertex candidate": 0x0a1ee020,
+              "RenderMesh candidate": 0x0ad31764,
+          }
+          frames = subprocess.run(
+              ["readelf", "--debug-dump=frames", binary], check=True,
+              text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+          ).stdout
+          blocks = re.split(r"(?=^\\s*[0-9a-fA-F]+ .*?FDE )", frames, flags=re.M)
+          for label, target in targets.items():
+              print(f"\\n=== {label}: 0x{target:08x} ===")
+              for block in blocks:
+                  match = re.search(r"pc=([0-9a-fA-F]+)\\.\\.([0-9a-fA-F]+)", block)
+                  if not match:
+                      continue
+                  start, end = (int(value, 16) for value in match.groups())
+                  if start <= target < end:
+                      print(f"FDE: 0x{start:08x}..0x{end:08x}")
+                      print(block.rstrip())
+                      dis = subprocess.run(
+                          ["llvm-objdump", "-d", f"--start-address=0x{start:x}",
+                           f"--stop-address=0x{end:x}", binary],
+                          check=True, text=True, stdout=subprocess.PIPE
+                      ).stdout
+                      print(dis)
+                      break
+              else:
+                  print("No containing FDE found.")
+          PY
+            echo
+            echo "=== Direct BL/B references to the five candidate addresses ==="
+            python3 - "$BINARY" <<'PY'
+          import re, subprocess, sys
+          binary = sys.argv[1]
+          targets = {0x0a1efd2c, 0x0a1ed7d0, 0x0a1edd84, 0x0a1ee020, 0x0ad31764}
+          output = subprocess.run(
+              ["llvm-objdump", "-d", "--print-imm-hex", binary],
+              check=True, text=True, stdout=subprocess.PIPE
+          ).stdout
+          pattern = re.compile(r"^\\s*([0-9a-fA-F]+):.*?\\b(bl|b)\\s+0x0*([0-9a-fA-F]+)", re.I)
+          found = {target: [] for target in targets}
+          for line in output.splitlines():
+              match = pattern.search(line)
+              if match:
+                  source, kind, destination = match.groups()
+                  destination = int(destination, 16)
+                  if destination in found:
+                      found[destination].append((int(source, 16), kind.upper(), line.strip()))
+          for target in sorted(targets):
+              print(f"\\n0x{target:08x}: {len(found[target])} direct branch references")
+              for source, kind, line in found[target][:100]:
+                  print(f"  source=0x{source:08x} {kind} | {line}")
+          PY
+          } | tee "$REPORT"
+
       - name: Inspect hash and ELF metadata
         run: |
           set -euo pipefail
@@ -791,6 +860,7 @@ jobs:
           path: |
             ${{ runner.temp }}/elf-report.txt
             ${{ runner.temp }}/focused-function-followup.txt
+            ${{ runner.temp }}/tessellator-candidate-recheck.txt
             ${{ runner.temp }}/signature-scan.txt
             ${{ runner.temp }}/local-player-disassembly.txt
             ${{ runner.temp }}/client-instance-rtti-vtable.txt
