@@ -876,6 +876,27 @@ jobs:
               grep -i -E '(^|[[:space:]])(bl|b)[[:space:]]+0x0*(11747590|1174474c|1173ba2c|117467fc)([[:space:]]|$)' || true
           } | tee "$RUNNER_TEMP/render-mesh-x3-branch-references.txt"
 
+      - name: Trace full RenderMesh x3 forwarding and downstream consumers
+        run: |
+          set -euo pipefail
+          BINARY="$RUNNER_TEMP/libminecraftpe.so"
+          REPORT="$RUNNER_TEMP/render-mesh-x3-full-forwarding.txt"
+          {
+            echo "Exact-build static follow-up for RenderMesh x3."
+            echo "RenderMesh candidate 0x0ad31764 preserves x3 in x20 and forwards it as x5 to 0x11747590."
+            echo "The downstream wrapper forwards x5 as x6 to helper 0x11747700; inspect the full bounded region for reads/writes and lifetime."
+            for range in "0x11747590 0x11748000" "0x117467fc 0x11746b20" "0x0ad31764 0x0ad31848"; do
+              read -r start stop <<< "$range"
+              echo
+              echo "=== exact disassembly $start .. $stop ==="
+              llvm-objdump -d --print-imm-hex --start-address="$start" --stop-address="$stop" "$BINARY"
+            done
+          } | tee "$REPORT"
+          {
+            echo "References to x24/x23 and offset accesses in the downstream helper region are preserved above."
+            echo "This report is static evidence only; it does not prove a C++ type without caller/callee contract."
+          } | tee "$RUNNER_TEMP/render-mesh-x3-full-forwarding-notes.txt"
+
       - name: Save inspection report
         uses: actions/upload-artifact@v4
         with:
@@ -920,5 +941,7 @@ jobs:
             ${{ runner.temp }}/actor-fetch-caller-lifetimes.txt
             ${{ runner.temp }}/nearby-result-cleanup.txt
             ${{ runner.temp }}/render-mesh-x3-downstream.txt
+            ${{ runner.temp }}/render-mesh-x3-full-forwarding.txt
+            ${{ runner.temp }}/render-mesh-x3-full-forwarding-notes.txt
           if-no-files-found: error
           retention-days: 7
