@@ -1,4 +1,5 @@
 name: Inspect Tessellator Callers
+run-name: Caller ABI inspection
 
 on:
   workflow_dispatch:
