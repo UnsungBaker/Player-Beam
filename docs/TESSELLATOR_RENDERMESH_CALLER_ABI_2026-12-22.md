@@ -57,13 +57,13 @@ The caller contexts show that x3 is not simply an opaque mesh-data pointer:
 - At `0x0ad904d8..0x0ad904f8`, the caller zeroes `[x29 - 0x38]`, passes `x3 = x29 - 0x50`, calls RenderMesh, then reads `w8 = [x29 - 0x38]` and compares it with `-1`.
 - At `0x0adb5aac..0x0adb5ac8`, the caller repeats the same pattern: zero a stack status slot, pass a nearby stack address in x3, then read and compare the status slot after the call.
 
-The consistent post-call read and `-1` comparison strongly support x3 being an output/status structure or pointer associated with a status field, rather than a mesh byte buffer. Exact struct layout and ownership are not proven from these call sites alone.
+In all five examples, the status slot is exactly `0x18` bytes after the pointer passed in x3. The consistent post-call read and `-1` comparison strongly support x3 pointing to an output/result structure with a 32-bit status field at offset `+0x18`. This is stronger than merely identifying x3 as an arbitrary output pointer, but the other fields, full structure size, and ownership are not proven from these call sites alone.
 
 The x2 argument is a pointer to caller-owned object storage at different offsets in different contexts (including +0x168, +0x208, +0x1090, and +0x2f0). In the renderer-related call at `0x0ad904f0`, +0x1090 is consistent with the material-like member used by Player-Beam, but its formal type is still not established.
 
 ### Consequence for current Player-Beam source
 
-Current `WorldRenderer.cpp` declares the fourth parameter as `char*` and passes a zeroed `char meshData[0x58]`. The pointer-sized register ABI is compatible at the machine level, but naming and treating this argument as mesh data is not supported by the caller evidence. The first word of that local buffer would receive the status field in the observed contract. Do not replace it with a guessed new struct or wire a new call until the exact output layout and callee write behavior are established.
+Current `WorldRenderer.cpp` declares the fourth parameter as `char*` and passes a zeroed, 8-byte-aligned `char meshData[0x58]`. The pointer-sized register ABI is compatible at the machine level, and the allocation is large enough to contain the observed status field at `+0x18`; however, treating it as an ordinary mesh byte buffer is not supported. The exact output structure layout, required size/alignment, and callee write behavior are still unknown. Do not rename it to a guessed structure or wire a new call until those details are established.
 
 ## Checklist impact
 
