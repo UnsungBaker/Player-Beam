@@ -128,3 +128,4 @@ jobs:
           path: ${{ runner.temp }}/tessellator-abi-recheck.txt
           if-no-files-found: error
           retention-days: 7
+# Re-run the exact-build ABI inspection when this workflow is deliberately refreshed.
