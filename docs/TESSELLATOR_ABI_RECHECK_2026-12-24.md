@@ -34,20 +34,29 @@ These observations improve confidence in the argument-register layouts, but do n
 
 ## RenderMesh candidate — RVA 0x0ad31764
 
-This candidate remains unresolved.
-- It has an FDE beginning at the candidate address and receives values in x0-x3.
-- Its body forwards/reorders these values and calls several helpers, including the separate candidate at 0x0a1efd2c.
-- The inspected call-site report does not establish that this is the engine's RenderMesh entry point or prove the current C++ prototype `(screenContext, tessellator, material, meshData)`.
-- The broad disassembly symbol annotation is not trustworthy for semantic naming in this stripped ELF; the candidate must be identified from behavior and callers, not from that label.
-- The current material-pointer handling and raw `meshData[0x58]` therefore remain unvalidated.
+A strong matching caller was found at RVA 0x0ad904f0:
+- Immediately beforehand, RVA 0x0ad904b4 calls the Vertex candidate with x0 = x21 and s0-s2 loaded from the caller's stack.
+- The next call sets x0 = x20 and x1 = x21, preserving the context/Tessellator pairing.
+- It sets x2 = x19 + 0x1090 (the address of a material-like field inside the object, not a value loaded from that field).
+- It sets x3 = sp - 0x50 (a stack-backed temporary structure/buffer).
+- It then calls 0x0ad31764.
+- This strongly supports the candidate's identity as the render-mesh helper and the argument ordering `(context, tessellator, address-of-material-field, temporary-data)`.
+- It also supports the project's practice of passing the material field address. The existing non-null check of the field contents is a separate guard; it does not change what is passed.
+
+Remaining unknowns:
+- Exact C++ type and ownership contract of x2.
+- Exact layout, required initialization, size, and lifetime of x3. The caller's stack local does not by itself prove the project's 0x58-byte zero-initialized buffer is correct.
+- Full helper/state prerequisites and whether this caller is in the world-render pass relevant to Player-Beam.
+- The broad disassembly symbol annotation is not trustworthy for semantic naming in this stripped ELF; identify the candidate from behavior and callers, not that label.
 
 ## Consequences for Player-Beam
 
+- Tessellator argument register layouts are strongly corroborated; do not yet mark the combined Tessellator/RenderMesh checklist item complete.
+- RenderMesh argument order is now strongly supported, but the scratch-data contract remains open.
 - Do not change hooks or open the compatibility gate based on this report.
-- Do not claim the Tessellator/RenderMesh checklist item complete yet.
 - Do not apply `lineThickness` by guessing a width parameter.
 - Render thread and safe insertion point remain unconfirmed.
 - In-game testing on Minecraft 1.26.71.1 remains outstanding.
 
 ## Next investigation
-Trace callers of the Begin/Color/Vertex candidates to isolate a world-rendering caller that also invokes the RenderMesh candidate, then follow the candidate's argument provenance and helper contracts. Separately identify the render dispatch owner/thread and distinguish the two RenderLevel invocations before considering any drawing hook.
+Follow the helper calls inside 0x0ad31764 and inspect additional callers to identify the exact x3 data structure and its initialization contract. Then trace the world-rendering dispatch owner/thread and distinguish the two RenderLevel invocations before considering any drawing hook.
