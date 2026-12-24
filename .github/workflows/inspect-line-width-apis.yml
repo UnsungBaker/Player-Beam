@@ -1,0 +1,62 @@
+name: Inspect line width APIs
+run-name: Exact ELF line-width API audit
+
+on:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/inspect-line-width-apis.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install LLVM tools
+        run: |
+          if ! command -v llvm-objdump >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y llvm
+          fi
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Search imported APIs and line-width references
+        run: |
+          set -euo pipefail
+          BIN="$RUNNER_TEMP/libminecraftpe.so"
+          {
+            echo "Verified exact target SHA-256 and Build ID."
+            echo
+            echo "=== DYNAMIC SYMBOLS: LINE WIDTH / DRAW STATE ==="
+            readelf -Ws "$BIN" | grep -Ei 'line.?width|linewidth|vkCmdSetLineWidth|glLineWidth|SetLineWidth' || true
+            echo
+            echo "=== DYNAMIC SYMBOLS: GRAPHICS API IMPORTS ==="
+            readelf -Ws "$BIN" | grep -Ei 'UND.*(gl[A-Z]|egl[A-Z]|vk[A-Z])' | head -250 || true
+            echo
+            echo "=== STRINGS: LINE WIDTH TERMS ==="
+            strings -a "$BIN" | grep -Ein 'line.?width|linewidth|thickness|stroke.?width' | head -150 || true
+            echo
+            echo "=== PLT DISASSEMBLY REFERENCES ==="
+            llvm-objdump -d --print-imm-hex "$BIN" | grep -Ei 'glLineWidth|vkCmdSetLineWidth|line.?width' | head -150 || true
+          } | tee "$RUNNER_TEMP/line-width-api-audit.txt"
+      - name: Upload report
+        uses: actions/upload-artifact@v4
+        with:
+          name: line-width-api-audit
+          path: ${{ runner.temp }}/line-width-api-audit.txt
+          if-no-files-found: error
+          retention-days: 7
