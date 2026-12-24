@@ -60,3 +60,26 @@ Remaining unknowns:
 
 ## Next investigation
 Follow the helper calls inside 0x0ad31764 and inspect additional callers to identify the exact x3 data structure and its initialization contract. Then trace the world-rendering dispatch owner/thread and distinguish the two RenderLevel invocations before considering any drawing hook.
+
+
+## RenderMesh follow-up — stack argument x3
+
+A successful exact-build audit completed on 2026-12-24:
+- Workflow: https://github.com/UnsungBaker/Player-Beam/actions/runs/51586301603
+- Artifact: https://github.com/UnsungBaker/Player-Beam/actions/runs/51586301603/artifacts/17767188665
+- Exact target SHA-256 and Build ID were rechecked before disassembly.
+
+The caller pattern is now clearer than the initial audit suggested. Across the inspected direct call sites (including 0x0ad904f0, 0x0adb5ac0, 0x0acfb18c, and 0x0acfb30c):
+- x3 points to a stack-backed temporary structure.
+- Each caller initializes a 32-bit field at x3 + 0x18 to zero before calling 0x0ad31764.
+- Each caller reads that same 32-bit field at x3 + 0x18 after the call.
+- In the 0x0ad904f0 caller, the corresponding instructions are `stur wzr, [x29, #-0x38]`, then `sub x3, x29, #0x50`, followed by a post-call load from `[x29, #-0x38]`. The offset difference is exactly +0x18.
+- The other inspected callers show the same initialize/call/read pattern, using their own stack frames.
+
+This strongly indicates that x3 is not simply a raw vertex byte array: at minimum, it is an output/result structure with a 32-bit status/result field at offset +0x18. The RenderMesh candidate forwards x3 into an internal helper, so the exact full structure contract still requires tracing that helper and any nested consumers. Do not assume that a zero-initialized 0x58-byte array is a valid substitute just because it is large enough to contain this field.
+
+Updated confidence:
+- x0/x1/x2/x3 argument ordering remains strongly supported.
+- The exact meaning and full size/layout of x3 remain unresolved.
+- Existing Player-Beam `meshData[0x58]{ }` is NOT validated and should not be treated as a correct ABI structure.
+- No C++ runtime hook or compatibility gate was changed by this audit.
