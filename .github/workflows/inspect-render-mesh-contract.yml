@@ -1,0 +1,105 @@
+name: Inspect RenderMesh Contract
+run-name: RenderMesh helper and caller audit
+
+on:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/inspect-render-mesh-contract.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install LLVM tools
+        run: |
+          if ! command -v llvm-objdump >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y llvm
+          fi
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Trace helper and every direct caller
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/render-mesh-contract.txt"
+          import re
+          import subprocess
+          import sys
+
+          binary = sys.argv[1]
+          target = 0x0ad31764
+          def run(args):
+              return subprocess.run(args, check=True, text=True,
+                                    stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL).stdout
+
+          frames = run(["readelf", "--debug-dump=frames", binary])
+          fdes = []
+          for block in re.split(r"(?=^\\s*[0-9a-fA-F]+ .*?FDE )", frames, flags=re.M):
+              m = re.search(r"pc=([0-9a-fA-F]+)\\.\\.([0-9a-fA-F]+)", block)
+              if m:
+                  fdes.append((int(m.group(1),16), int(m.group(2),16)))
+          def fde_for(addr):
+              return next(((a,b) for a,b in fdes if a <= addr < b), None)
+          def disasm(start,end):
+              return run(["llvm-objdump","-d",f"--start-address=0x{start:x}",
+                          f"--stop-address=0x{end:x}",binary]).splitlines()
+
+          print("Verified target SHA-256 and Build ID.")
+          owner=fde_for(target)
+          print(f"\\n=== RENDERMESH 0x{target:x}, FDE={owner} ===")
+          if owner:
+              body=disasm(*owner)
+              print("\\n".join(body))
+              calls=[]
+              for line in body:
+                  m=re.search(r"^\\s*([0-9a-fA-F]+):.*?\\bbl\\s+0x0*([0-9a-fA-F]+)",line,re.I)
+                  if m:
+                      calls.append((int(m.group(1),16),int(m.group(2),16),line.strip()))
+              print("\\n=== INTERNAL DIRECT CALL TARGETS ===")
+              for src,dst,line in calls:
+                  callee=fde_for(dst)
+                  print(f"CALL {line}; callee FDE={callee}")
+                  if callee:
+                      print("\\n".join(disasm(callee[0],min(callee[1],callee[0]+0x180))))
+          print("\\n=== ALL DIRECT CALLERS ===")
+          full=run(["llvm-objdump","-d","--print-imm-hex",binary])
+          refs=[]
+          pat=re.compile(r"^\\s*([0-9a-fA-F]+):.*?\\bbl\\s+0x0*([0-9a-fA-F]+)",re.I)
+          for line in full.splitlines():
+              m=pat.search(line)
+              if m and int(m.group(2),16)==target:
+                  refs.append((int(m.group(1),16),line.strip()))
+          print(f"count={len(refs)}")
+          for src,line in refs:
+              owner=fde_for(src)
+              print(f"\\nCALLSITE 0x{src:x}: {line}; caller FDE={owner}")
+              if owner:
+                  lines=disasm(*owner)
+                  idx=next((i for i,v in enumerate(lines) if re.search(rf"^\\s*{src:x}:",v)),None)
+                  if idx is not None:
+                      print("\\n".join(lines[max(0,idx-35):min(len(lines),idx+10)]))
+          PY
+      - name: Upload report
+        uses: actions/upload-artifact@v4
+        with:
+          name: render-mesh-contract
+          path: ${{ runner.temp }}/render-mesh-contract.txt
+          if-no-files-found: error
+          retention-days: 7
