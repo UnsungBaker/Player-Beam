@@ -83,3 +83,20 @@ Updated confidence:
 - The exact meaning and full size/layout of x3 remain unresolved.
 - Existing Player-Beam `meshData[0x58]{ }` is NOT validated and should not be treated as a correct ABI structure.
 - No C++ runtime hook or compatibility gate was changed by this audit.
+
+
+### Expanded direct-caller check
+
+The completed report found 19 direct BL call sites to 0x0ad31764 in the exact target ELF. Eighteen caller windows explicitly show a local result field initialized before the call and read afterward; in these, the field is consistently at x3 + 0x18. The remaining call site passes x3 from x0 and needs its upstream pointer provenance traced separately.
+
+Examples:
+- 0x08ccb96c: x3 = sp + 0x8; zero at sp + 0x20; read sp + 0x20 after call.
+- 0x08d43230: x3 = x29 - 0x80; zero at x29 - 0x68; read x29 - 0x68 after call.
+- 0x0a08c478: x3 = sp + 0x40; zero/read at sp + 0x58.
+- 0x0a097d28: x3 = sp + 0x1d8; zero/read at sp + 0x1f0.
+- 0x0a099e8c: x3 = sp + 0x50; zero/read at sp + 0x68.
+- 0x0acfb18c, 0x0acfb30c, 0x0ad904f0, and 0x0adb5ac0 show the same +0x18 relationship.
+
+Inside the RenderMesh candidate, the original x3 is forwarded to an internal helper as x5. That helper then forwards the same pointer as x6 to another routine at 0x11747700. This gives a concrete next target for tracing the output structure's consumers/writers.
+
+This is strong evidence that x3 is an output/result-parameter structure, with a 32-bit field at +0x18 used as a status/result. It still does not reveal the complete structure size or all other fields. The project's byte array should not be considered validated.
