@@ -128,3 +128,4 @@ jobs:
           path: ${{ runner.temp }}/tessellator-callers.txt
           if-no-files-found: error
           retention-days: 7
+# Re-run exact-build call-site inspection when this workflow is deliberately refreshed.
