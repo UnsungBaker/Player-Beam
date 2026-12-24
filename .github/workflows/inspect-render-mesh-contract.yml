@@ -51,8 +51,8 @@ jobs:
 
           frames = run(["readelf", "--debug-dump=frames", binary])
           fdes = []
-          for block in re.split(r"(?=^\\s*[0-9a-fA-F]+ .*?FDE )", frames, flags=re.M):
-              m = re.search(r"pc=([0-9a-fA-F]+)\\.\\.([0-9a-fA-F]+)", block)
+          for block in re.split(r"(?=^\s*[0-9a-fA-F]+ .*?FDE )", frames, flags=re.M):
+              m = re.search(r"pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)", block)
               if m:
                   fdes.append((int(m.group(1),16), int(m.group(2),16)))
           def fde_for(addr):
@@ -63,25 +63,25 @@ jobs:
 
           print("Verified target SHA-256 and Build ID.")
           owner=fde_for(target)
-          print(f"\\n=== RENDERMESH 0x{target:x}, FDE={owner} ===")
+          print(f"\n=== RENDERMESH 0x{target:x}, FDE={owner} ===")
           if owner:
               body=disasm(*owner)
-              print("\\n".join(body))
+              print("\n".join(body))
               calls=[]
               for line in body:
-                  m=re.search(r"^\\s*([0-9a-fA-F]+):.*?\\bbl\\s+0x0*([0-9a-fA-F]+)",line,re.I)
+                  m=re.search(r"^\s*([0-9a-fA-F]+):.*?\bbl\s+0x0*([0-9a-fA-F]+)",line,re.I)
                   if m:
                       calls.append((int(m.group(1),16),int(m.group(2),16),line.strip()))
-              print("\\n=== INTERNAL DIRECT CALL TARGETS ===")
+              print("\n=== INTERNAL DIRECT CALL TARGETS ===")
               for src,dst,line in calls:
                   callee=fde_for(dst)
                   print(f"CALL {line}; callee FDE={callee}")
                   if callee:
-                      print("\\n".join(disasm(callee[0],min(callee[1],callee[0]+0x180))))
-          print("\\n=== ALL DIRECT CALLERS ===")
+                      print("\n".join(disasm(callee[0],min(callee[1],callee[0]+0x180))))
+          print("\n=== ALL DIRECT CALLERS ===")
           full=run(["llvm-objdump","-d","--print-imm-hex",binary])
           refs=[]
-          pat=re.compile(r"^\\s*([0-9a-fA-F]+):.*?\\bbl\\s+0x0*([0-9a-fA-F]+)",re.I)
+          pat=re.compile(r"^\s*([0-9a-fA-F]+):.*?\bbl\s+0x0*([0-9a-fA-F]+)",re.I)
           for line in full.splitlines():
               m=pat.search(line)
               if m and int(m.group(2),16)==target:
@@ -89,17 +89,17 @@ jobs:
           print(f"count={len(refs)}")
           for src,line in refs:
               owner=fde_for(src)
-              print(f"\\nCALLSITE 0x{src:x}: {line}; caller FDE={owner}")
+              print(f"\nCALLSITE 0x{src:x}: {line}; caller FDE={owner}")
               if owner:
                   lines=disasm(*owner)
-                  idx=next((i for i,v in enumerate(lines) if re.search(rf"^\\s*{src:x}:",v)),None)
+                  idx=next((i for i,v in enumerate(lines) if re.search(rf"^\s*{src:x}:",v)),None)
                   if idx is not None:
-                      print("\\n".join(lines[max(0,idx-35):min(len(lines),idx+10)]))
+                      print("\n".join(lines[max(0,idx-35):min(len(lines),idx+10)]))
           PY
       - name: Upload report
         uses: actions/upload-artifact@v4
         with:
           name: render-mesh-contract
-          path: ${{ runner.temp }}/render-mesh-contract.txt
+          path: \${{ runner.temp }}/render-mesh-contract.txt
           if-no-files-found: error
           retention-days: 7
