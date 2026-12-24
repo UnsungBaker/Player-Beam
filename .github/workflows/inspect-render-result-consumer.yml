@@ -45,8 +45,8 @@ jobs:
                                     stderr=subprocess.DEVNULL).stdout
           frames=run(["readelf","--debug-dump=frames",binary])
           fdes=[]
-          for block in re.split(r"(?=^\\s*[0-9a-fA-F]+ .*?FDE )",frames,flags=re.M):
-              m=re.search(r"pc=([0-9a-fA-F]+)\\.\\.([0-9a-fA-F]+)",block)
+          for block in re.split(r"(?=^\s*[0-9a-fA-F]+ .*?FDE )",frames,flags=re.M):
+              m=re.search(r"pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)",block)
               if m: fdes.append((int(m.group(1),16),int(m.group(2),16)))
           def fde(addr):
               return next(((a,b) for a,b in fdes if a<=addr<b),None)
@@ -54,7 +54,7 @@ jobs:
               return run(["llvm-objdump","-d",f"--start-address=0x{a:x}",
                           f"--stop-address=0x{b:x}",binary]).splitlines()
           full=run(["llvm-objdump","-d","--print-imm-hex",binary])
-          pat=re.compile(r"^\\s*([0-9a-fA-F]+):.*?\\bbl\\s+0x0*([0-9a-fA-F]+)",re.I)
+          pat=re.compile(r"^\s*([0-9a-fA-F]+):.*?\bbl\s+0x0*([0-9a-fA-F]+)",re.I)
           refs={}
           for line in full.splitlines():
               m=pat.search(line)
@@ -62,10 +62,10 @@ jobs:
           print("Exact target SHA-256 and Build ID verified.")
           for target in targets:
               owner=fde(target)
-              print(f"\\n===== TARGET 0x{target:x} FDE={owner} =====")
+              print(f"\n===== TARGET 0x{target:x} FDE={owner} =====")
               if owner:
                   body=dis(*owner)
-                  print("\\n".join(body))
+                  print("\n".join(body))
                   nested=[]
                   for line in body:
                       m=pat.search(line)
@@ -74,14 +74,14 @@ jobs:
                   for src,dst,line in nested:
                       print(f"{line} ; target FDE={fde(dst)}")
               callers=refs.get(target,[])
-              print(f"\\nDIRECT CALLERS count={len(callers)}")
+              print(f"\nDIRECT CALLERS count={len(callers)}")
               for src,line in callers:
                   owner=fde(src)
-                  print(f"\\nCALLSITE 0x{src:x}: {line}; caller FDE={owner}")
+                  print(f"\nCALLSITE 0x{src:x}: {line}; caller FDE={owner}")
                   if owner:
                       lines=dis(*owner)
-                      idx=next((i for i,v in enumerate(lines) if re.search(rf"^\\s*{src:x}:",v)),None)
-                      if idx is not None: print("\\n".join(lines[max(0,idx-28):min(len(lines),idx+12)]))
+                      idx=next((i for i,v in enumerate(lines) if re.search(rf"^\s*{src:x}:",v)),None)
+                      if idx is not None: print("\n".join(lines[max(0,idx-28):min(len(lines),idx+12)]))
           PY
       - uses: actions/upload-artifact@v4
         with:
