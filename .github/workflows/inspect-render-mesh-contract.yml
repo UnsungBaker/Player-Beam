@@ -100,6 +100,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: render-mesh-contract
-          path: \${{ runner.temp }}/render-mesh-contract.txt
+          path: ${{ runner.temp }}/render-mesh-contract.txt
           if-no-files-found: error
           retention-days: 7
