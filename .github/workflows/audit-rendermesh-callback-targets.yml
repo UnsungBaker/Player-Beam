@@ -56,9 +56,10 @@ jobs:
               if not m: continue
               slot=int(m.group(1),16)
               if not (base <= slot < end): continue
+              if m.group(2) != "R_AARCH64_RELATIVE": continue
               data=m.group(3).split()
               if not data: continue
-              try: target=int(data[0],16)
+              try: target=int(data[-1],16)
               except ValueError: continue
               targets.append((slot,(slot-base)//8,target,m.group(2),line.strip()))
           print("Exact target SHA-256 and Build ID verified.")
