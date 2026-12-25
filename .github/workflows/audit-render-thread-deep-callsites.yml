@@ -109,3 +109,5 @@ jobs:
           path: ${{ runner.temp }}/render-thread-deep-callsites.txt
           if-no-files-found: error
           retention-days: 7
+
+# Re-run exact-build thread callsite audit.
