@@ -1,0 +1,48 @@
+name: Audit Minecraft Renderer API Imports
+run-name: Identify exact-build graphics and presentation APIs
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/audit-renderer-api-imports.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: List graphics imports and relocations
+        run: |
+          set -euo pipefail
+          {
+            echo "Exact target SHA-256 and Build ID verified."
+            echo "## Dynamic symbols matching graphics, presentation, or thread APIs"
+            readelf -Ws "$RUNNER_TEMP/libminecraftpe.so" | grep -Ei \
+              'vk[A-Z]|egl[A-Z]|gl[A-Z]|ANativeWindow|AChoreographer|ASurface|Swappy|pthread_create|pthread_self|pthread_setname|AImageReader|AHardwareBuffer' || true
+            echo "## PLT relocation names matching graphics, presentation, or thread APIs"
+            readelf -rW "$RUNNER_TEMP/libminecraftpe.so" | grep -Ei \
+              'vk[A-Z]|egl[A-Z]|gl[A-Z]|ANativeWindow|AChoreographer|ASurface|Swappy|pthread_create|pthread_self|pthread_setname|AImageReader|AHardwareBuffer' || true
+          } | tee "$RUNNER_TEMP/renderer-api-imports.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renderer-api-imports
+          path: ${{ runner.temp }}/renderer-api-imports.txt
+          if-no-files-found: error
+          retention-days: 7
