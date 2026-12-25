@@ -44,8 +44,8 @@ jobs:
                                     stderr=subprocess.DEVNULL).stdout
           frames=run(["readelf","--debug-dump=frames",binary])
           fdes=[]
-          for block in re.split(r"(?=^\\s*[0-9a-fA-F]+ .*?FDE )",frames,flags=re.M):
-              m=re.search(r"pc=([0-9a-fA-F]+)\\.\\.([0-9a-fA-F]+)",block)
+          for block in re.split(r"(?=^\s*[0-9a-fA-F]+ .*?FDE )",frames,flags=re.M):
+              m=re.search(r"pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)",block)
               if m: fdes.append((int(m.group(1),16),int(m.group(2),16)))
           def fde(addr):
               return next(((a,b) for a,b in fdes if a<=addr<b),None)
@@ -53,7 +53,7 @@ jobs:
               return run(["llvm-objdump","-d",f"--start-address=0x{a:x}",
                           f"--stop-address=0x{b:x}",binary])
           full=run(["llvm-objdump","-d","--print-imm-hex",binary])
-          pat=re.compile(r"^\\s*([0-9a-fA-F]+):.*?\\bbl\\s+0x0*([0-9a-fA-F]+)",re.I)
+          pat=re.compile(r"^\s*([0-9a-fA-F]+):.*?\bbl\s+0x0*([0-9a-fA-F]+)",re.I)
           refs={}
           for line in full.splitlines():
               m=pat.search(line)
@@ -61,33 +61,32 @@ jobs:
           target=0x0ad69980
           owner=fde(target)
           print("Exact target SHA-256 and Build ID verified.")
-          print(f"\\nRenderLevel candidate 0x{target:x}, FDE={owner}")
+          print(f"\nRenderLevel candidate 0x{target:x}, FDE={owner}")
           if owner: print(dis(*owner))
           sites=refs.get(target,[])
-          print(f"\\nDIRECT CALLS TO RENDERLEVEL: {len(sites)}")
+          print(f"\nDIRECT CALLS TO RENDERLEVEL: {len(sites)}")
           seen=set()
           for site in sites:
               caller=fde(site)
-              print(f"\\nCALLSITE 0x{site:x}; caller FDE={caller}")
+              print(f"\nCALLSITE 0x{site:x}; caller FDE={caller}")
               if caller and caller not in seen:
                   seen.add(caller)
                   print(dis(*caller))
-                  for start in [caller[0]-0x100]:
-                      parent=fde(start)
-                      if parent and parent not in seen:
-                          print(f"\\nPOSSIBLE OUTER OWNER FDE near 0x{start:x}: {parent}")
-                          seen.add(parent)
-                          print(dis(*parent))
-          print("\\nTHREAD / RENDER API SYMBOLS")
+                  parent=fde(max(0,caller[0]-0x100))
+                  if parent and parent not in seen:
+                      print(f"\nPOSSIBLE OUTER OWNER FDE near 0x{caller[0]-0x100:x}: {parent}")
+                      seen.add(parent)
+                      print(dis(*parent))
+          print("\nTHREAD / RENDER API SYMBOLS")
           dyn=run(["readelf","--dyn-syms","--wide",binary])
           terms=re.compile(r"pthread_(create|self|equal|getname_np|setname_np|mutex_lock)|egl(SwapBuffers|MakeCurrent|CreateContext)|ANativeWindow|vkQueuePresent|glFlush|glFinish",re.I)
           matches=[line for line in dyn.splitlines() if terms.search(line)]
-          print("\\n".join(matches) if matches else "No matching dynamic symbols.")
-          print("\\nDIRECT CALL REFERENCES TO MATCHING PLT/STUB ADDRESSES")
+          print("\n".join(matches) if matches else "No matching dynamic symbols.")
+          print("\nDIRECT CALL REFERENCES TO MATCHING PLT/STUB ADDRESSES")
           sym=run(["llvm-nm","-D","-n",binary])
           addrs={}
           for line in sym.splitlines():
-              m=re.match(r"([0-9a-fA-F]+)\\s+\\w\\s+(.*)",line)
+              m=re.match(r"([0-9a-fA-F]+)\s+\w\s+(.*)",line)
               if m and terms.search(m.group(2)):
                   addrs[int(m.group(1),16)]=m.group(2)
           for addr,name in sorted(addrs.items()):
