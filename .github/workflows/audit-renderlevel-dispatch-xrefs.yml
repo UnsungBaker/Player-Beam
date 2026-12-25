@@ -1,0 +1,105 @@
+name: Audit RenderLevel Dispatch Xrefs
+run-name: Find code references to RenderLevel dispatch methods and data page
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/audit-renderlevel-dispatch-xrefs.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LLVM tools
+        run: |
+          if ! command -v llvm-objdump >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y llvm
+          fi
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Find direct branch and data-page references
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/renderlevel-dispatch-xrefs.txt"
+          import re, struct, subprocess, sys, collections
+          binary=sys.argv[1]
+          def run(args):
+              return subprocess.run(args,check=True,text=True,stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL).stdout
+          data=open(binary,"rb").read()
+          if data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
+              raise SystemExit("Unexpected ELF format")
+          phoff=struct.unpack_from("<Q",data,32)[0]
+          phentsize,phnum=struct.unpack_from("<HH",data,54)
+          segments=[]
+          for i in range(phnum):
+              off=phoff+i*phentsize
+              p_type,p_flags=struct.unpack_from("<II",data,off)
+              if p_type==1 and (p_flags & 1):
+                  p_offset,p_vaddr,_,p_filesz=struct.unpack_from("<QQQQ",data,off+8)
+                  segments.append((p_vaddr,data[p_offset:p_offset+p_filesz]))
+          def sx(v,bits):
+              sign=1<<(bits-1)
+              return (v^sign)-sign
+          targets={0x092acc8c:"RenderLevel wrapper",0x092acfac:"RenderLevel caller",
+                   0x092ad6b0:"adjacent render method"}
+          hits=collections.defaultdict(list)
+          for base,code in segments:
+              for off in range(0,len(code)-(len(code)%4),4):
+                  insn=struct.unpack_from("<I",code,off)[0]
+                  if (insn & 0xfc000000)==0x94000000:
+                      dest=base+off+(sx(insn & 0x03ffffff,26)<<2)
+                      if dest in targets: hits[dest].append(base+off)
+          frames=[]
+          for line in run(["readelf","--debug-dump=frames",binary]).splitlines():
+              m=re.search(r"FDE .*?pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)",line)
+              if m: frames.append((int(m.group(1),16),int(m.group(2),16),line.strip()))
+          def fde(addr):
+              return next((x for x in frames if x[0]<=addr<x[1]),None)
+          print("Exact target SHA-256 and Build ID verified.")
+          for target,label in targets.items():
+              print(f"\n## Direct BL callers of {label} 0x{target:x}: {len(hits[target])}")
+              for site in hits[target]:
+                  owner=fde(site)
+                  print(f"site=0x{site:x}; caller FDE={owner[2] if owner else 'unresolved'}")
+          print("\n## Disassembly references to page 0x13ad0000")
+          proc=subprocess.Popen(["llvm-objdump","-d","--print-imm-hex",binary],
+                                text=True,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+          lines=collections.deque(maxlen=8); contexts=[]; capture=0
+          for line in proc.stdout:
+              if capture:
+                  contexts.append(line.rstrip()); capture-=1
+                  if capture==0: contexts.append("---")
+              if re.search(r"\badrp\s+x\d+,\s*0x13ad0000\b",line,re.I):
+                  contexts.extend(list(lines))
+                  contexts.append(line.rstrip())
+                  capture=8
+              lines.append(line.rstrip())
+          code=proc.wait()
+          if code: raise SystemExit(f"llvm-objdump exited {code}")
+          print(f"matching ADRP references: {sum(1 for x in contexts if 'adrp' in x.lower())}")
+          print("\n".join(contexts[:1000]))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renderlevel-dispatch-xrefs
+          path: ${{ runner.temp }}/renderlevel-dispatch-xrefs.txt
+          if-no-files-found: error
+          retention-days: 14
