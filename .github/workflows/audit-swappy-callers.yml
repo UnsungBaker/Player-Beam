@@ -15,7 +15,7 @@ permissions:
 jobs:
   inspect:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Install LLVM tools
@@ -34,7 +34,7 @@ jobs:
             "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
           test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
             "fe42af0577971740c92ff18cd32978ef4287d824"
-      - name: Find Swappy callers
+      - name: Find Swappy PLT callers
         run: |
           set -euo pipefail
           python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/swappy-callers.txt"
@@ -43,18 +43,23 @@ jobs:
           def run(args):
               return subprocess.run(args,check=True,text=True,stdout=subprocess.PIPE,
                                     stderr=subprocess.DEVNULL).stdout
-          targets={
-              "SwappyGL_init wrapper":0x74d2c48,
-              "SwappyGL_destroy wrapper":0x74d2c74,
-              "SwappyGL_setWindow wrapper":0x74d2c7c,
-              "SwappyGL_onChoreographer wrapper":0x74d2c78,
-              "SwappyGL_swap wrapper":0x74d2c80,
-              "SwappyGL_recordFrameStart":0x74d2d20,
-              "SwappyGL::init":0x74d37a0,
-              "SwappyGL::onChoreographer":0x74d3838,
-              "SwappyGL::setWindow":0x74d39e8,
-              "SwappyGL::swap":0x74d3b50,
-          }
+          sec=run(["readelf","-SW",binary])
+          m=re.search(r"\[\s*\d+\]\s+\.plt\s+PROGBITS\s+([0-9a-fA-F]+)",sec)
+          if not m: raise SystemExit("Could not locate .plt")
+          plt=int(m.group(1),16)
+          rel=run(["readelf","-rW",binary])
+          entries=[]; active=False
+          for line in rel.splitlines():
+              if ".rela.plt" in line: active=True; continue
+              if active and line.strip().startswith("Relocation section"): break
+              if active:
+                  q=re.match(r"\s*([0-9a-fA-F]+)\s+\S+\s+\S+\s+\S+\s+(.+)",line)
+                  if q: entries.append(q.group(2).split("+")[0].split("@")[0])
+          names=("SwappyGL_init","SwappyGL_destroy","SwappyGL_setWindow",
+                 "SwappyGL_onChoreographer","SwappyGL_swap","SwappyGL_recordFrameStart",
+                 "SwappyGL_setAutoSwapInterval","SwappyGL_setSwapIntervalNS",
+                 "SwappyGL_enableFramePacing")
+          stubs={plt+32+i*16:name for i,name in enumerate(entries) if any(n in name for n in names)}
           frames=[]
           for line in run(["readelf","--debug-dump=frames",binary]).splitlines():
               m=re.search(r"FDE .*?pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)",line)
@@ -76,7 +81,7 @@ jobs:
           def sx(v,bits):
               sign=1<<(bits-1)
               return (v^sign)-sign
-          hits={target:[] for target in targets.values()}
+          hits={target:[] for target in stubs}
           for base,code in segments:
               for off in range(0,len(code)-(len(code)%4),4):
                   insn=struct.unpack_from("<I",code,off)[0]
@@ -84,10 +89,11 @@ jobs:
                       dest=base+off+(sx(insn & 0x03ffffff,26)<<2)
                       if dest in hits: hits[dest].append(base+off)
           print("Exact target SHA-256 and Build ID verified.")
+          print(f".plt base=0x{plt:x}; Swappy PLT stubs={len(stubs)}")
           seen=set()
-          for label,target in targets.items():
-              sites=hits[target]
-              print(f"\n## {label} 0x{target:x}: {len(sites)} direct BL callers")
+          for stub,name in stubs.items():
+              sites=hits[stub]
+              print(f"\n## {name} PLT stub 0x{stub:x}: {len(sites)} direct callers")
               for site in sites[:80]:
                   owner=fde(site)
                   print(f"callsite=0x{site:x}; caller FDE={owner[2] if owner else 'unresolved'}")
