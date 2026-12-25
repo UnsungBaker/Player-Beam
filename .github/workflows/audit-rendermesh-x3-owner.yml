@@ -15,15 +15,16 @@ permissions:
 jobs:
   inspect:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Install LLVM tools
+      - name: Install LLVM tools and Capstone
         run: |
           if ! command -v llvm-objdump >/dev/null 2>&1; then
             sudo apt-get update
             sudo apt-get install -y llvm
           fi
+          python3 -m pip install --user capstone
       - name: Download and verify exact target ELF
         run: |
           set -euo pipefail
@@ -38,62 +39,65 @@ jobs:
         run: |
           set -euo pipefail
           python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/rendermesh-x3-owner.txt"
-          import re, subprocess, sys
+          import re, struct, subprocess, sys
+          from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
+          from capstone.arm64 import ARM64_OP_IMM, ARM64_OP_MEM
           binary=sys.argv[1]
           def run(args):
               return subprocess.run(args,check=True,text=True,stdout=subprocess.PIPE,
                                     stderr=subprocess.DEVNULL).stdout
+          data=open(binary,"rb").read()
+          if data[:4] != b"\\x7fELF" or data[4] != 2 or data[5] != 1:
+              raise SystemExit("Unexpected ELF format")
+          phoff=struct.unpack_from("<Q",data,32)[0]
+          phentsize,phnum=struct.unpack_from("<HH",data,54)
+          segments=[]
+          for i in range(phnum):
+              off=phoff+i*phentsize
+              p_type,p_flags=struct.unpack_from("<II",data,off)
+              if p_type==1 and (p_flags & 1):
+                  p_offset,p_vaddr,_,p_filesz=struct.unpack_from("<QQQQ",data,off+8)
+                  segments.append((p_vaddr,data[p_offset:p_offset+p_filesz]))
           frames=[]
           for line in run(["readelf","--debug-dump=frames",binary]).splitlines():
-              m=re.search(r"FDE .*?pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)",line)
+              m=re.search(r"FDE .*?pc=([0-9a-fA-F]+)\\.\\.([0-9a-fA-F]+)",line)
               if m: frames.append((int(m.group(1),16),int(m.group(2),16),line.strip()))
           def fde_for(addr):
-              return next((x for x in frames if x[0] <= addr < x[1]),None)
-          dis=run(["llvm-objdump","-d","--print-imm-hex",binary])
-          lines=dis.splitlines()
-          ins=[]
-          for i,line in enumerate(lines):
-              m=re.match(r"\s*([0-9a-fA-F]+):\s+([0-9a-fA-F ]{8,})\s+([a-z][a-z0-9.]*)\s*(.*)",line)
-              if m:
-                  ins.append((int(m.group(1),16),m.group(3),m.group(4),i,line))
+              return next((x for x in frames if x[0]<=addr<x[1]),None)
+          md=Cs(CS_ARCH_ARM64,CS_MODE_ARM); md.detail=True
           getter=0xa29ecf4
           caller_entry=0xa09dbdc
+          getter_calls=[]; owner_calls=[]; stores=[]
+          for base,code in segments:
+              for ins in md.disasm(code,base):
+                  if ins.mnemonic=="bl" and ins.operands and ins.operands[0].type==ARM64_OP_IMM:
+                      target=ins.operands[0].imm & ((1<<64)-1)
+                      if target==getter: getter_calls.append(ins.address)
+                      if target==caller_entry: owner_calls.append(ins.address)
+                  if ins.mnemonic.startswith(("str","stp","stur","stnp","stlr")):
+                      for op in ins.operands:
+                          if op.type==ARM64_OP_MEM and op.mem.disp==0xa8:
+                              stores.append((ins.address,ins.mnemonic,ins.op_str))
           print("Exact target SHA-256 and Build ID verified.")
-          print("\n## Direct callers of x3 getter 0xa29ecf4")
-          calls=[x for x in ins if x[1]=="bl" and re.search(rf"\b{getter:x}\b",x[3])]
-          print(f"count={len(calls)}")
-          seen=set()
-          for addr,mn,op,idx,line in calls:
-              f=fde_for(addr)
-              if not f: print(line); continue
-              key=(f[0],f[1])
-              if key in seen: continue
-              seen.add(key)
-              print(f"\n### caller at 0x{addr:x}; {f[2]}")
-              out=run(["llvm-objdump","-d","--print-imm-hex",
-                       f"--start-address=0x{f[0]:x}",f"--stop-address=0x{f[1]:x}",binary])
-              print(out)
-          print("\n## Direct callers of containing RenderMesh-caller function 0xa09dbdc")
-          calls=[x for x in ins if x[1]=="bl" and re.search(rf"\b{caller_entry:x}\b",x[3])]
-          print(f"count={len(calls)}")
-          seen=set()
-          for addr,mn,op,idx,line in calls:
-              f=fde_for(addr)
-              if not f: print(line); continue
-              key=(f[0],f[1])
-              if key in seen: continue
-              seen.add(key)
-              print(f"\n### caller at 0x{addr:x}; {f[2]}")
+          for label,hits in (("x3 getter 0xa29ecf4",getter_calls),
+                             ("RenderMesh caller function 0xa09dbdc",owner_calls)):
+              print(f"\\n## Direct callers of {label}: {len(hits)}")
+              seen=set()
+              for site in hits[:80]:
+                  f=fde_for(site)
+                  print(f"site=0x{site:x}; FDE={f[2] if f else 'unresolved'}")
+                  if not f or (f[0],f[1]) in seen: continue
+                  seen.add((f[0],f[1]))
+                  print(run(["llvm-objdump","-d","--print-imm-hex",
+                             f"--start-address=0x{f[0]:x}",f"--stop-address=0x{f[1]:x}",binary]))
+          print(f"\\n## Store instructions with immediate field offset +0xA8: {len(stores)}")
+          for address,mnemonic,operands in stores[:160]:
+              f=fde_for(address)
+              print(f"0x{address:x}: {mnemonic} {operands}; FDE={f[2] if f else 'unresolved'}")
+              lo=max(0,address-0x10); hi=address+0x14
               print(run(["llvm-objdump","-d","--print-imm-hex",
-                         f"--start-address=0x{f[0]:x}",f"--stop-address=0x{f[1]:x}",binary]))
-          print("\n## Store instructions with immediate field offset +0xA8")
-          stores=[x for x in ins if x[1].startswith(("str","stp","stur","stnp","stlr")) and
-                  re.search(r"\[x[0-9]+, #0xa8\]",x[3])]
-          print(f"count={len(stores)}")
-          for addr,mn,op,idx,line in stores[:120]:
-              print(f"\n### {line.strip()}")
-              for nearby in lines[max(0,idx-4):min(len(lines),idx+5)]:
-                  print(nearby)
+                         f"--start-address=0x{lo:x}",f"--stop-address=0x{hi:x}",binary]))
+          print("\\nLimit: +0xA8 stores are candidates only; base-register provenance must be established before attributing them to the getter owner.")
           PY
       - uses: actions/upload-artifact@v4
         with:
