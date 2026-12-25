@@ -45,8 +45,8 @@ jobs:
           def fdes():
               out=run(["readelf","--debug-dump=frames",binary])
               result=[]
-              for block in re.split(r"(?=^\\s*[0-9a-fA-F]+ .*?FDE )",out,flags=re.M):
-                  m=re.search(r"pc=([0-9a-fA-F]+)\\.\\.([0-9a-fA-F]+)",block)
+              for block in re.split(r"(?=^\s*[0-9a-fA-F]+ .*?FDE )",out,flags=re.M):
+                  m=re.search(r"pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)",block)
                   if m: result.append((int(m.group(1),16),int(m.group(2),16)))
               return result
           frames=fdes()
@@ -54,7 +54,7 @@ jobs:
               return next(((a,b) for a,b in frames if a<=addr<b),None)
           rel=run(["readelf","-rW",binary])
           sec=run(["readelf","-SW",binary])
-          m=re.search(r"\\[\\s*\\d+\\]\\s+\\.plt\\s+PROGBITS\\s+([0-9a-fA-F]+)",sec)
+          m=re.search(r"\[\s*\d+\]\s+\.plt\s+PROGBITS\s+([0-9a-fA-F]+)",sec)
           if not m: raise SystemExit("Could not locate .plt section; refusing guessed stub addresses")
           plt=int(m.group(1),16)
           targets=("pthread_self","pthread_create","pthread_equal","pthread_setname_np",
@@ -65,7 +65,7 @@ jobs:
               if ".rela.plt" in line: in_plt=True; continue
               if in_plt and line.strip().startswith("Relocation section"): break
               if in_plt:
-                  m=re.match(r"\\s*([0-9a-fA-F]+)\\s+\\S+\\s+\\S+\\s+\\S+\\s+(.+)",line)
+                  m=re.match(r"\s*([0-9a-fA-F]+)\s+\S+\s+\S+\s+\S+\s+(.+)",line)
                   if m:
                       name=m.group(2).split("+")[0].split("@")[0]
                       entries.append(name)
@@ -75,7 +75,7 @@ jobs:
               if any(t in name for t in targets):
                   stubs[plt+32+i*16]=name
           full=run(["llvm-objdump","-d","--print-imm-hex",binary])
-          pat=re.compile(r"^\\s*([0-9a-fA-F]+):.*?\\bbl\\s+0x0*([0-9a-fA-F]+)",re.I)
+          pat=re.compile(r"^\s*([0-9a-fA-F]+):.*?\bbl\s+0x0*([0-9a-fA-F]+)",re.I)
           refs={addr:[] for addr in stubs}
           for line in full.splitlines():
               m=pat.search(line)
