@@ -1,0 +1,91 @@
+name: Audit RenderMesh Callback Table
+run-name: Dump exact-build RenderMesh callback table and targets
+
+on:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/audit-rendermesh-callback-table.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LLVM tools
+        run: |
+          if ! command -v llvm-objdump >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y llvm
+          fi
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Dump callback table relocations and code targets
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/rendermesh-callback-table.txt"
+          import re, subprocess, sys
+          binary=sys.argv[1]
+          base=0x13f9edc0
+          end=base+0x200
+          def run(args):
+              return subprocess.run(args,check=True,text=True,stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL).stdout
+          print("Exact target SHA-256 and Build ID verified.")
+          print(f"Callback table candidate: 0x{base:x}..0x{end:x}")
+          rel=run(["readelf","-rW",binary])
+          rows=[]
+          for line in rel.splitlines():
+              m=re.match(r"\s*([0-9a-fA-F]+)\s+\S+\s+(R_AARCH64_\S+)\s+(.+)",line)
+              if not m: continue
+              off=int(m.group(1),16)
+              if base <= off < end:
+                  rows.append((off,m.group(2),m.group(3),line.strip()))
+          print(f"\nRELOCATION ENTRIES IN TABLE WINDOW: {len(rows)}")
+          for off,typ,tail,line in rows:
+              print(f"slot=0x{off:x} index={(off-base)//8} type={typ} data={tail}")
+          print("\nRAW SECTION BYTES:")
+          print(run(["llvm-objdump","-s",f"--start-address=0x{base:x}",
+                     f"--stop-address=0x{end:x}",binary]))
+          print("\nTABLE CONSUMER DISASSEMBLY:")
+          print(run(["llvm-objdump","-d","--print-imm-hex",
+                     "--start-address=0x11747700","--stop-address=0x11747a00",binary]))
+          print("\nRENDER MESH HELPER DISASSEMBLY:")
+          print(run(["llvm-objdump","-d","--print-imm-hex",
+                     "--start-address=0x11747590","--stop-address=0x11747700",binary]))
+          # Include disassembly around each relocation addend when it looks like an in-image code address.
+          print("\nRELOCATED CODE TARGET WINDOWS:")
+          for off,typ,tail,line in rows:
+              nums=re.findall(r"0x([0-9a-fA-F]+)|\b([0-9a-fA-F]{6,16})\b",tail)
+              vals=[]
+              for a,b in nums:
+                  v=int(a or b,16)
+                  if 0x10000 <= v < 0x20000000 and v not in vals: vals.append(v)
+              for target in vals[:2]:
+                  print(f"\nTABLE SLOT 0x{off:x} -> candidate 0x{target:x} ({typ})")
+                  try:
+                      print(run(["llvm-objdump","-d","--print-imm-hex",
+                                 f"--start-address=0x{target:x}",
+                                 f"--stop-address=0x{target+0x100:x}",binary]))
+                  except subprocess.CalledProcessError:
+                      print("Could not disassemble this candidate target.")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rendermesh-callback-table
+          path: ${{ runner.temp }}/rendermesh-callback-table.txt
+          if-no-files-found: error
+          retention-days: 14
