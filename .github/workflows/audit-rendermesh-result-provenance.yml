@@ -1,0 +1,78 @@
+name: Audit RenderMesh Result Provenance
+run-name: Trace x3 producer and RenderMesh caller FDEs
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/audit-rendermesh-result-provenance.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LLVM tools
+        run: |
+          if ! command -v llvm-objdump >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y llvm
+          fi
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Disassemble complete caller and producer functions
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/rendermesh-result-provenance.txt"
+          import re, subprocess, sys
+          binary=sys.argv[1]
+          def run(args):
+              return subprocess.run(args,check=True,text=True,stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL).stdout
+          frames=run(["readelf","--debug-dump=frames",binary])
+          targets={"RenderMesh caller 0xa09e004":0xa09e004,
+                   "x3 getter 0xa29ecf4":0xa29ecf4}
+          fdes=[]
+          for line in frames.splitlines():
+              m=re.search(r"FDE .*?pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)",line)
+              if m:
+                  fdes.append((int(m.group(1),16),int(m.group(2),16),line.strip()))
+          print("Exact target SHA-256 and Build ID verified.")
+          for label,target in targets.items():
+              print(f"\n## {label}")
+              found=[x for x in fdes if x[0] <= target < x[1]]
+              if found:
+                  for start,end,meta in found:
+                      print(meta)
+                      print(run(["llvm-objdump","-d","--print-imm-hex",
+                                 f"--start-address=0x{start:x}",
+                                 f"--stop-address=0x{end:x}",binary]))
+              else:
+                  print("No matching FDE parsed; fixed context follows.")
+                  print(run(["llvm-objdump","-d","--print-imm-hex",
+                             f"--start-address=0x{target-0x400:x}",
+                             f"--stop-address=0x{target+0x600:x}",binary]))
+          print("\n## Adjacent x3 accessors and object initialization")
+          print(run(["llvm-objdump","-d","--print-imm-hex",
+                     "--start-address=0xa29ec80","--stop-address=0xa29ee80",binary]))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rendermesh-result-provenance
+          path: ${{ runner.temp }}/rendermesh-result-provenance.txt
+          if-no-files-found: error
+          retention-days: 14
