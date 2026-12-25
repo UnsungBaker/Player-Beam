@@ -2,6 +2,7 @@ name: Audit RenderMesh Callback Table
 run-name: Dump exact-build RenderMesh callback table and targets
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - prototype/player-boxes
