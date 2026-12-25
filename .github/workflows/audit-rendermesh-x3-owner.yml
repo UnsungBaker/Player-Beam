@@ -47,7 +47,7 @@ jobs:
               return subprocess.run(args,check=True,text=True,stdout=subprocess.PIPE,
                                     stderr=subprocess.DEVNULL).stdout
           data=open(binary,"rb").read()
-          if data[:4] != b"\\x7fELF" or data[4] != 2 or data[5] != 1:
+          if data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
               raise SystemExit("Unexpected ELF format")
           phoff=struct.unpack_from("<Q",data,32)[0]
           phentsize,phnum=struct.unpack_from("<HH",data,54)
@@ -60,7 +60,7 @@ jobs:
                   segments.append((p_vaddr,data[p_offset:p_offset+p_filesz]))
           frames=[]
           for line in run(["readelf","--debug-dump=frames",binary]).splitlines():
-              m=re.search(r"FDE .*?pc=([0-9a-fA-F]+)\\.\\.([0-9a-fA-F]+)",line)
+              m=re.search(r"FDE .*?pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)",line)
               if m: frames.append((int(m.group(1),16),int(m.group(2),16),line.strip()))
           def fde_for(addr):
               return next((x for x in frames if x[0]<=addr<x[1]),None)
@@ -81,7 +81,7 @@ jobs:
           print("Exact target SHA-256 and Build ID verified.")
           for label,hits in (("x3 getter 0xa29ecf4",getter_calls),
                              ("RenderMesh caller function 0xa09dbdc",owner_calls)):
-              print(f"\\n## Direct callers of {label}: {len(hits)}")
+              print(f"\n## Direct callers of {label}: {len(hits)}")
               seen=set()
               for site in hits[:80]:
                   f=fde_for(site)
@@ -90,14 +90,14 @@ jobs:
                   seen.add((f[0],f[1]))
                   print(run(["llvm-objdump","-d","--print-imm-hex",
                              f"--start-address=0x{f[0]:x}",f"--stop-address=0x{f[1]:x}",binary]))
-          print(f"\\n## Store instructions with immediate field offset +0xA8: {len(stores)}")
+          print(f"\n## Store instructions with immediate field offset +0xA8: {len(stores)}")
           for address,mnemonic,operands in stores[:160]:
               f=fde_for(address)
               print(f"0x{address:x}: {mnemonic} {operands}; FDE={f[2] if f else 'unresolved'}")
               lo=max(0,address-0x10); hi=address+0x14
               print(run(["llvm-objdump","-d","--print-imm-hex",
                          f"--start-address=0x{lo:x}",f"--stop-address=0x{hi:x}",binary]))
-          print("\\nLimit: +0xA8 stores are candidates only; base-register provenance must be established before attributing them to the getter owner.")
+          print("\nLimit: +0xA8 stores are candidates only; base-register provenance must be established before attributing them to the getter owner.")
           PY
       - uses: actions/upload-artifact@v4
         with:
