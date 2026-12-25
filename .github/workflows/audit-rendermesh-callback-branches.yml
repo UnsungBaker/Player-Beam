@@ -1,0 +1,82 @@
+name: Audit RenderMesh Callback Branches
+run-name: Follow exact-build callback thunks and indirect dispatchers
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/audit-rendermesh-callback-branches.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LLVM tools
+        run: |
+          if ! command -v llvm-objdump >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y llvm
+          fi
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Follow callback branch targets
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/rendermesh-callback-branches.txt"
+          import re, subprocess, sys
+          binary=sys.argv[1]
+          def run(args):
+              return subprocess.run(args,check=True,text=True,stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL).stdout
+          targets={
+              "callback index 1 tail branch":0x11730410,
+              "callback index 38 tail branch":0x1364d54c,
+              "callback indirect-dispatch FDE":0x1174cf14,
+              "callback index 47 FDE":0x1174d6d8,
+          }
+          frames=[]
+          for line in run(["readelf","--debug-dump=frames",binary]).splitlines():
+              m=re.search(r"FDE .*?pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)",line)
+              if m: frames.append((int(m.group(1),16),int(m.group(2),16),line.strip()))
+          print("Exact target SHA-256 and Build ID verified.")
+          seen=set()
+          for label,target in targets.items():
+              f=next((x for x in frames if x[0]<=target<x[1]),None)
+              print(f"\n## {label}: 0x{target:x}")
+              if not f:
+                  print("No FDE found; exact local window:")
+                  print(run(["llvm-objdump","-d","--print-imm-hex",
+                             f"--start-address=0x{target-0x40:x}",
+                             f"--stop-address=0x{target+0x100:x}",binary]))
+                  continue
+              print("FDE:",f[2])
+              key=(f[0],f[1])
+              if key in seen:
+                  print("Function body already printed.")
+                  continue
+              seen.add(key)
+              print(run(["llvm-objdump","-d","--print-imm-hex",
+                         f"--start-address=0x{f[0]:x}",
+                         f"--stop-address=0x{f[1]:x}",binary]))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rendermesh-callback-branches
+          path: ${{ runner.temp }}/rendermesh-callback-branches.txt
+          if-no-files-found: error
+          retention-days: 14
