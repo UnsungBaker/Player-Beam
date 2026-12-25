@@ -64,6 +64,18 @@ jobs:
           print("\nRENDER MESH HELPER DISASSEMBLY:")
           print(run(["llvm-objdump","-d","--print-imm-hex",
                      "--start-address=0x11747590","--stop-address=0x11747700",binary]))
+          print("\\nRENDERMESH CANDIDATE BODY:")
+          print(run(["llvm-objdump","-d","--print-imm-hex",
+                     "--start-address=0xad31764","--stop-address=0xad31880",binary]))
+          print("\\nX2 NESTED-OBJECT HELPER:")
+          print(run(["llvm-objdump","-d","--print-imm-hex",
+                     "--start-address=0x1174427c","--stop-address=0x11744590",binary]))
+          print("\\nCALLER WITH HELPER-PRODUCED X3 (0xa09e004):")
+          print(run(["llvm-objdump","-d","--print-imm-hex",
+                     "--start-address=0xa09df80","--stop-address=0xa09e050",binary]))
+          print("\\nX3 PRODUCER CANDIDATE:")
+          print(run(["llvm-objdump","-d","--print-imm-hex",
+                     "--start-address=0xa29ecf4","--stop-address=0xa29ee00",binary]))
           print("\nINDEX ZERO CALLBACK TARGET (slot 0x13f9edc0):")
           print(run(["llvm-objdump","-d","--print-imm-hex",
                      "--start-address=0x9f159e4","--stop-address=0x9f15a24",binary]))
