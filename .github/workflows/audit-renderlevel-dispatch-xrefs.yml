@@ -15,7 +15,7 @@ permissions:
 jobs:
   inspect:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Install LLVM tools
@@ -34,7 +34,7 @@ jobs:
             "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
           test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
             "fe42af0577971740c92ff18cd32978ef4287d824"
-      - name: Find direct branch and data-page references
+      - name: Find direct branch and ADRP references
         run: |
           set -euo pipefail
           python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/renderlevel-dispatch-xrefs.txt"
@@ -60,13 +60,22 @@ jobs:
               return (v^sign)-sign
           targets={0x092acc8c:"RenderLevel wrapper",0x092acfac:"RenderLevel caller",
                    0x092ad6b0:"adjacent render method"}
-          hits=collections.defaultdict(list)
+          hits=collections.defaultdict(list); adrp_hits=[]; bl_count=0; adrp_count=0
           for base,code in segments:
               for off in range(0,len(code)-(len(code)%4),4):
                   insn=struct.unpack_from("<I",code,off)[0]
+                  pc=base+off
                   if (insn & 0xfc000000)==0x94000000:
-                      dest=base+off+(sx(insn & 0x03ffffff,26)<<2)
-                      if dest in targets: hits[dest].append(base+off)
+                      bl_count+=1
+                      dest=pc+(sx(insn & 0x03ffffff,26)<<2)
+                      if dest in targets: hits[dest].append(pc)
+                  if (insn & 0x9f000000)==0x90000000:
+                      adrp_count+=1
+                      immlo=(insn>>29)&0x3
+                      immhi=(insn>>5)&0x7ffff
+                      page=(pc & ~0xfff)+(sx((immhi<<2)|immlo,21)<<12)
+                      if page==0x13ad0000:
+                          adrp_hits.append((pc,insn&0x1f))
           frames=[]
           for line in run(["readelf","--debug-dump=frames",binary]).splitlines():
               m=re.search(r"FDE .*?pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)",line)
@@ -74,28 +83,19 @@ jobs:
           def fde(addr):
               return next((x for x in frames if x[0]<=addr<x[1]),None)
           print("Exact target SHA-256 and Build ID verified.")
+          print(f"Direct BL instructions scanned: {bl_count}")
           for target,label in targets.items():
               print(f"\n## Direct BL callers of {label} 0x{target:x}: {len(hits[target])}")
               for site in hits[target]:
                   owner=fde(site)
                   print(f"site=0x{site:x}; caller FDE={owner[2] if owner else 'unresolved'}")
-          print("\n## Disassembly references to page 0x13ad0000")
-          proc=subprocess.Popen(["llvm-objdump","-d","--print-imm-hex",binary],
-                                text=True,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
-          lines=collections.deque(maxlen=8); contexts=[]; capture=0
-          for line in proc.stdout:
-              if capture:
-                  contexts.append(line.rstrip()); capture-=1
-                  if capture==0: contexts.append("---")
-              if re.search(r"\badrp\s+x\d+,\s*0x13ad0000\b",line,re.I):
-                  contexts.extend(list(lines))
-                  contexts.append(line.rstrip())
-                  capture=8
-              lines.append(line.rstrip())
-          code=proc.wait()
-          if code: raise SystemExit(f"llvm-objdump exited {code}")
-          print(f"matching ADRP references: {sum(1 for x in contexts if 'adrp' in x.lower())}")
-          print("\n".join(contexts[:1000]))
+          print(f"\n## ADRP references to page 0x13ad0000: {len(adrp_hits)} (scanned {adrp_count} ADRP instructions)")
+          for address,rd in adrp_hits[:80]:
+              owner=fde(address)
+              print(f"\nADRP at 0x{address:x}, destination register x{rd}, FDE={owner[2] if owner else 'unresolved'}")
+              print(run(["llvm-objdump","-d","--print-imm-hex",
+                         f"--start-address=0x{max(0,address-0x20):x}",
+                         f"--stop-address=0x{address+0x40:x}",binary]))
           PY
       - uses: actions/upload-artifact@v4
         with:
