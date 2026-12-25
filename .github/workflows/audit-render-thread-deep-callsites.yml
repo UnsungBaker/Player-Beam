@@ -47,7 +47,7 @@ jobs:
               return subprocess.run(args,check=True,text=True,stdout=subprocess.PIPE,
                                     stderr=subprocess.DEVNULL).stdout
           data=open(binary,"rb").read()
-          if data[:4] != b"\\x7fELF" or data[4] != 2 or data[5] != 1:
+          if data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
               raise SystemExit("Unexpected ELF format")
           phoff=struct.unpack_from("<Q",data,32)[0]
           phentsize,phnum=struct.unpack_from("<HH",data,54)
@@ -59,7 +59,7 @@ jobs:
                   p_offset,p_vaddr,_,p_filesz=struct.unpack_from("<QQQQ",data,off+8)
                   segments.append((p_vaddr,data[p_offset:p_offset+p_filesz]))
           sec=run(["readelf","-SW",binary])
-          m=re.search(r"\\[\\s*\\d+\\]\\s+\\.plt\\s+PROGBITS\\s+([0-9a-fA-F]+)",sec)
+          m=re.search(r"\[\s*\d+\]\s+\.plt\s+PROGBITS\s+([0-9a-fA-F]+)",sec)
           if not m: raise SystemExit("Could not locate .plt")
           plt=int(m.group(1),16)
           rel=run(["readelf","-rW",binary])
@@ -70,13 +70,13 @@ jobs:
               if ".rela.plt" in line: active=True; continue
               if active and line.strip().startswith("Relocation section"): break
               if active:
-                  q=re.match(r"\\s*([0-9a-fA-F]+)\\s+\\S+\\s+\\S+\\s+\\S+\\s+(.+)",line)
+                  q=re.match(r"\s*([0-9a-fA-F]+)\s+\S+\s+\S+\s+\S+\s+(.+)",line)
                   if q: entries.append(q.group(2).split("+")[0].split("@")[0])
           stubs={plt+32+i*16:name for i,name in enumerate(entries)
                  if any(key in name for key in names)}
           frames=[]
           for line in run(["readelf","--debug-dump=frames",binary]).splitlines():
-              q=re.search(r"FDE .*?pc=([0-9a-fA-F]+)\\.\\.([0-9a-fA-F]+)",line)
+              q=re.search(r"FDE .*?pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)",line)
               if q: frames.append((int(q.group(1),16),int(q.group(2),16),line.strip()))
           def fde(addr):
               return next((x for x in frames if x[0]<=addr<x[1]),None)
@@ -93,7 +93,7 @@ jobs:
           print(f"Relevant callsites: {len(selected)}")
           for site,name in selected:
               owner=fde(site)
-              print(f"\\n===== {name} callsite=0x{site:x} FDE={owner[2] if owner else 'unresolved'} =====")
+              print(f"\n===== {name} callsite=0x{site:x} FDE={owner[2] if owner else 'unresolved'} =====")
               lo=max(0,site-0x48); hi=site+0x50
               print(run(["llvm-objdump","-d","--print-imm-hex",
                          f"--start-address=0x{lo:x}",f"--stop-address=0x{hi:x}",binary]))
@@ -102,7 +102,7 @@ jobs:
                   print(run(["llvm-objdump","-d",
                              f"--start-address=0x{owner[0]:x}",
                              f"--stop-address=0x{owner[1]:x}",binary]))
-          print("\\nInterpretation limit: callsite proximity and register setup are clues, not proof of runtime thread identity.")
+          print("\nInterpretation limit: callsite proximity and register setup are clues, not proof of runtime thread identity.")
           PY
       - uses: actions/upload-artifact@v4
         with:
