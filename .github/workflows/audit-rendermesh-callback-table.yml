@@ -58,17 +58,17 @@ jobs:
           print(f"\nRELOCATION ENTRIES IN TABLE WINDOW: {len(rows)}")
           for off,typ,tail,line in rows:
               print(f"slot=0x{off:x} index={(off-base)//8} type={typ} data={tail}")
-          print("\nRAW SECTION BYTES:")
-          print(run(["llvm-objdump","-s",f"--start-address=0x{base:x}",
-                     f"--stop-address=0x{end:x}",binary]))
           print("\nTABLE CONSUMER DISASSEMBLY:")
           print(run(["llvm-objdump","-d","--print-imm-hex",
                      "--start-address=0x11747700","--stop-address=0x11747a00",binary]))
           print("\nRENDER MESH HELPER DISASSEMBLY:")
           print(run(["llvm-objdump","-d","--print-imm-hex",
                      "--start-address=0x11747590","--stop-address=0x11747700",binary]))
-          # Include disassembly around each relocation addend when it looks like an in-image code address.
+          print("\nINDEX ZERO CALLBACK TARGET (slot 0x13f9edc0):")
+          print(run(["llvm-objdump","-d","--print-imm-hex",
+                     "--start-address=0x9f159e4","--stop-address=0x9f15a24",binary]))
           print("\nRELOCATED CODE TARGET WINDOWS:")
+          seen=set()
           for off,typ,tail,line in rows:
               nums=re.findall(r"0x([0-9a-fA-F]+)|\b([0-9a-fA-F]{6,16})\b",tail)
               vals=[]
@@ -76,7 +76,9 @@ jobs:
                   v=int(a or b,16)
                   if 0x10000 <= v < 0x20000000 and v not in vals: vals.append(v)
               for target in vals[:2]:
-                  print(f"\nTABLE SLOT 0x{off:x} -> candidate 0x{target:x} ({typ})")
+                  if target in seen: continue
+                  seen.add(target)
+                  print(f"\nTABLE SLOT 0x{off:x} index={(off-base)//8} -> candidate 0x{target:x} ({typ})")
                   try:
                       print(run(["llvm-objdump","-d","--print-imm-hex",
                                  f"--start-address=0x{target:x}",
