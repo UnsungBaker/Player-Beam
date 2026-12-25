@@ -1,0 +1,85 @@
+name: Audit RenderLevel Dispatch Table Neighborhood
+run-name: Inspect relocation neighborhood around RenderLevel caller methods
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/audit-renderlevel-dispatch-neighborhood.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LLVM tools
+        run: |
+          if ! command -v llvm-objdump >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y llvm
+          fi
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Map dispatch relocation neighborhood
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/renderlevel-dispatch-neighborhood.txt"
+          import re, subprocess, sys
+          binary=sys.argv[1]
+          def run(args):
+              return subprocess.run(args,check=True,text=True,stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL).stdout
+          frames=[]
+          for line in run(["readelf","--debug-dump=frames",binary]).splitlines():
+              m=re.search(r"FDE .*?pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)",line)
+              if m: frames.append((int(m.group(1),16),int(m.group(2),16),line.strip()))
+          def fde(addr):
+              return next((x for x in frames if x[0]<=addr<x[1]),None)
+          rel=run(["readelf","-rW",binary])
+          lo=0x13acfe00; hi=0x13ad0500
+          rows=[]
+          for line in rel.splitlines():
+              m=re.match(r"\s*([0-9a-fA-F]+)\s+\S+\s+(R_AARCH64_RELATIVE|R_AARCH64_ABS64)\s+(.+)",line)
+              if not m: continue
+              slot=int(m.group(1),16)
+              if not (lo<=slot<hi): continue
+              if m.group(2)!="R_AARCH64_RELATIVE": continue
+              parts=m.group(3).split()
+              if not parts: continue
+              try: target=int(parts[-1],16)
+              except ValueError: continue
+              rows.append((slot,target,line.strip()))
+          print("Exact target SHA-256 and Build ID verified.")
+          print(f"Relocation entries in 0x{lo:x}..0x{hi:x}: {len(rows)}")
+          for slot,target,line in rows:
+              f=fde(target)
+              print(f"slot=0x{slot:x} offset_from_13ad0000={slot-0x13ad0000:+#x} -> target=0x{target:x} FDE={f[2] if f else 'none'}")
+          print("\n## Full function containing 0x092acc8c")
+          f=fde(0x092acc8c)
+          print("FDE:",f[2] if f else "unresolved")
+          if f: print(run(["llvm-objdump","-d","--print-imm-hex",f"--start-address=0x{f[0]:x}",f"--stop-address=0x{f[1]:x}",binary]))
+          print("\n## Full function containing 0x092acfac")
+          f=fde(0x092acfac)
+          print("FDE:",f[2] if f else "unresolved")
+          if f: print(run(["llvm-objdump","-d","--print-imm-hex",f"--start-address=0x{f[0]:x}",f"--stop-address=0x{f[1]:x}",binary]))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renderlevel-dispatch-neighborhood
+          path: ${{ runner.temp }}/renderlevel-dispatch-neighborhood.txt
+          if-no-files-found: error
+          retention-days: 14
