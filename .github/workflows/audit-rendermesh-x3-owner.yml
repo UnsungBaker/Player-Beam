@@ -18,13 +18,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Install LLVM tools and Capstone
+      - name: Install LLVM tools
         run: |
           if ! command -v llvm-objdump >/dev/null 2>&1; then
             sudo apt-get update
             sudo apt-get install -y llvm
           fi
-          python3 -m pip install --user capstone
       - name: Download and verify exact target ELF
         run: |
           set -euo pipefail
@@ -39,46 +38,42 @@ jobs:
         run: |
           set -euo pipefail
           python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/rendermesh-x3-owner.txt"
-          import re, struct, subprocess, sys
-          from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
-          from capstone.arm64 import ARM64_OP_IMM, ARM64_OP_MEM
+          import re, subprocess, sys
           binary=sys.argv[1]
           def run(args):
               return subprocess.run(args,check=True,text=True,stdout=subprocess.PIPE,
                                     stderr=subprocess.DEVNULL).stdout
-          data=open(binary,"rb").read()
-          if data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
-              raise SystemExit("Unexpected ELF format")
-          phoff=struct.unpack_from("<Q",data,32)[0]
-          phentsize,phnum=struct.unpack_from("<HH",data,54)
-          segments=[]
-          for i in range(phnum):
-              off=phoff+i*phentsize
-              p_type,p_flags=struct.unpack_from("<II",data,off)
-              if p_type==1 and (p_flags & 1):
-                  p_offset,p_vaddr,_,p_filesz=struct.unpack_from("<QQQQ",data,off+8)
-                  segments.append((p_vaddr,data[p_offset:p_offset+p_filesz]))
           frames=[]
           for line in run(["readelf","--debug-dump=frames",binary]).splitlines():
               m=re.search(r"FDE .*?pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)",line)
               if m: frames.append((int(m.group(1),16),int(m.group(2),16),line.strip()))
           def fde_for(addr):
               return next((x for x in frames if x[0]<=addr<x[1]),None)
-          md=Cs(CS_ARCH_ARM64,CS_MODE_ARM); md.detail=True
           getter=0xa29ecf4
           caller_entry=0xa09dbdc
-          getter_calls=[]; owner_calls=[]; stores=[]
-          for base,code in segments:
-              for ins in md.disasm(code,base):
-                  if ins.mnemonic=="bl" and ins.operands and ins.operands[0].type==ARM64_OP_IMM:
-                      target=ins.operands[0].imm & ((1<<64)-1)
-                      if target==getter: getter_calls.append(ins.address)
-                      if target==caller_entry: owner_calls.append(ins.address)
-                  if ins.mnemonic.startswith(("str","stp","stur","stnp","stlr")):
-                      for op in ins.operands:
-                          if op.type==ARM64_OP_MEM and op.mem.disp==0xa8:
-                              stores.append((ins.address,ins.mnemonic,ins.op_str))
+          getter_calls=[]; owner_calls=[]; stores=[]; ins_count=0
+          proc=subprocess.Popen(["llvm-objdump","-d","--print-imm-hex",binary],
+                                text=True,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+          inst=re.compile(r"^\s*([0-9a-fA-F]+):\s+[0-9a-fA-F ]{8,}\s+([a-z][a-z0-9.]*)\s*(.*)$")
+          branch=re.compile(r"\bbl\s+0x0*([0-9a-fA-F]+)",re.I)
+          store_mem=re.compile(r"\[x[0-9]+,\s*#0xa8\]")
+          for line in proc.stdout:
+              m=inst.match(line)
+              if not m: continue
+              ins_count+=1
+              address=int(m.group(1),16); mnemonic=m.group(2); operands=m.group(3)
+              if mnemonic=="bl":
+                  b=branch.search(line)
+                  if b:
+                      target=int(b.group(1),16)
+                      if target==getter: getter_calls.append(address)
+                      if target==caller_entry: owner_calls.append(address)
+              if mnemonic.startswith(("str","stp","stur","stnp","stlr")) and store_mem.search(operands):
+                  stores.append((address,mnemonic,operands))
+          code=proc.wait()
+          if code: raise SystemExit(f"llvm-objdump exited with {code}")
           print("Exact target SHA-256 and Build ID verified.")
+          print(f"Decoded instructions: {ins_count}")
           for label,hits in (("x3 getter 0xa29ecf4",getter_calls),
                              ("RenderMesh caller function 0xa09dbdc",owner_calls)):
               print(f"\n## Direct callers of {label}: {len(hits)}")
@@ -91,7 +86,7 @@ jobs:
                   print(run(["llvm-objdump","-d","--print-imm-hex",
                              f"--start-address=0x{f[0]:x}",f"--stop-address=0x{f[1]:x}",binary]))
           print(f"\n## Store instructions with immediate field offset +0xA8: {len(stores)}")
-          for address,mnemonic,operands in stores[:160]:
+          for address,mnemonic,operands in stores[:120]:
               f=fde_for(address)
               print(f"0x{address:x}: {mnemonic} {operands}; FDE={f[2] if f else 'unresolved'}")
               lo=max(0,address-0x10); hi=address+0x14
