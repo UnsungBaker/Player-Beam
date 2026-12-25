@@ -1,0 +1,104 @@
+name: Inspect Render Thread Ownership
+run-name: Trace RenderLevel ownership and thread-related call paths
+
+on:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/inspect-render-thread-ownership.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LLVM tools
+        run: |
+          if ! command -v llvm-objdump >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y llvm
+          fi
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Audit RenderLevel call chain and thread API references
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/render-thread-ownership.txt"
+          import re, subprocess, sys
+          binary=sys.argv[1]
+          def run(args):
+              return subprocess.run(args,check=True,text=True,stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL).stdout
+          frames=run(["readelf","--debug-dump=frames",binary])
+          fdes=[]
+          for block in re.split(r"(?=^\\s*[0-9a-fA-F]+ .*?FDE )",frames,flags=re.M):
+              m=re.search(r"pc=([0-9a-fA-F]+)\\.\\.([0-9a-fA-F]+)",block)
+              if m: fdes.append((int(m.group(1),16),int(m.group(2),16)))
+          def fde(addr):
+              return next(((a,b) for a,b in fdes if a<=addr<b),None)
+          def dis(a,b):
+              return run(["llvm-objdump","-d",f"--start-address=0x{a:x}",
+                          f"--stop-address=0x{b:x}",binary])
+          full=run(["llvm-objdump","-d","--print-imm-hex",binary])
+          pat=re.compile(r"^\\s*([0-9a-fA-F]+):.*?\\bbl\\s+0x0*([0-9a-fA-F]+)",re.I)
+          refs={}
+          for line in full.splitlines():
+              m=pat.search(line)
+              if m: refs.setdefault(int(m.group(2),16),[]).append(int(m.group(1),16))
+          target=0x0ad69980
+          owner=fde(target)
+          print("Exact target SHA-256 and Build ID verified.")
+          print(f"\\nRenderLevel candidate 0x{target:x}, FDE={owner}")
+          if owner: print(dis(*owner))
+          sites=refs.get(target,[])
+          print(f"\\nDIRECT CALLS TO RENDERLEVEL: {len(sites)}")
+          seen=set()
+          for site in sites:
+              caller=fde(site)
+              print(f"\\nCALLSITE 0x{site:x}; caller FDE={caller}")
+              if caller and caller not in seen:
+                  seen.add(caller)
+                  print(dis(*caller))
+                  for start in [caller[0]-0x100]:
+                      parent=fde(start)
+                      if parent and parent not in seen:
+                          print(f"\\nPOSSIBLE OUTER OWNER FDE near 0x{start:x}: {parent}")
+                          seen.add(parent)
+                          print(dis(*parent))
+          print("\\nTHREAD / RENDER API SYMBOLS")
+          dyn=run(["readelf","--dyn-syms","--wide",binary])
+          terms=re.compile(r"pthread_(create|self|equal|getname_np|setname_np|mutex_lock)|egl(SwapBuffers|MakeCurrent|CreateContext)|ANativeWindow|vkQueuePresent|glFlush|glFinish",re.I)
+          matches=[line for line in dyn.splitlines() if terms.search(line)]
+          print("\\n".join(matches) if matches else "No matching dynamic symbols.")
+          print("\\nDIRECT CALL REFERENCES TO MATCHING PLT/STUB ADDRESSES")
+          sym=run(["llvm-nm","-D","-n",binary])
+          addrs={}
+          for line in sym.splitlines():
+              m=re.match(r"([0-9a-fA-F]+)\\s+\\w\\s+(.*)",line)
+              if m and terms.search(m.group(2)):
+                  addrs[int(m.group(1),16)]=m.group(2)
+          for addr,name in sorted(addrs.items()):
+              callers=refs.get(addr,[])
+              print(f"{name} @0x{addr:x}: {len(callers)} direct BL callers")
+              for site in callers[:30]:
+                  print(f"  callsite 0x{site:x}, caller FDE={fde(site)}")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: render-thread-ownership
+          path: ${{ runner.temp }}/render-thread-ownership.txt
+          if-no-files-found: error
+          retention-days: 7
