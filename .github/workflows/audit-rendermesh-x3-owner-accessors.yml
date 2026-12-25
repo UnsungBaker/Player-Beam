@@ -1,0 +1,79 @@
+name: Audit RenderMesh x3 Owner Accessors
+run-name: Inspect exact owner getter offsets and adjacent field accessors
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/audit-rendermesh-x3-owner-accessors.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LLVM tools
+        run: |
+          if ! command -v llvm-objdump >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y llvm
+          fi
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Disassemble exact getter bodies
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/rendermesh-x3-owner-accessors.txt"
+          import re, subprocess, sys
+          binary=sys.argv[1]
+          def run(args):
+              return subprocess.run(args,check=True,text=True,stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL).stdout
+          targets={
+              "owner field +0xA0 getter candidate":0xa29ea40,
+              "owner adjacent getter candidate":0xa29e5e8,
+              "x3 field +0xA8 getter":0xa29ecf4,
+          }
+          frames=[]
+          for line in run(["readelf","--debug-dump=frames",binary]).splitlines():
+              m=re.search(r"FDE .*?pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)",line)
+              if m: frames.append((int(m.group(1),16),int(m.group(2),16),line.strip()))
+          print("Exact target SHA-256 and Build ID verified.")
+          seen=set()
+          for label,address in targets.items():
+              f=next((x for x in frames if x[0]<=address<x[1]),None)
+              print(f"\n## {label}: 0x{address:x}; FDE={f[2] if f else 'unresolved'}")
+              if f and (f[0],f[1]) not in seen:
+                  seen.add((f[0],f[1]))
+                  print(run(["llvm-objdump","-d","--print-imm-hex",
+                             f"--start-address=0x{f[0]:x}",f"--stop-address=0x{f[1]:x}",binary]))
+              else:
+                  print(run(["llvm-objdump","-d","--print-imm-hex",
+                             f"--start-address=0x{address:x}",f"--stop-address=0x{address+0x40:x}",binary]))
+          print("\n## RenderMesh caller function 0xa09dbdc")
+          f=next((x for x in frames if x[0]<=0xa09dbdc<x[1]),None)
+          print("FDE:",f[2] if f else "unresolved")
+          if f:
+              print(run(["llvm-objdump","-d","--print-imm-hex",
+                         f"--start-address=0x{f[0]:x}",f"--stop-address=0x{f[1]:x}",binary]))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rendermesh-x3-owner-accessors
+          path: ${{ runner.temp }}/rendermesh-x3-owner-accessors.txt
+          if-no-files-found: error
+          retention-days: 14
