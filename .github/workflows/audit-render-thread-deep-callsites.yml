@@ -45,14 +45,14 @@ jobs:
                                     stderr=subprocess.DEVNULL).stdout
           frames=[]
           out=run(["readelf","--debug-dump=frames",binary])
-          for block in re.split(r"(?=^\\s*[0-9a-fA-F]+ .*?FDE )",out,flags=re.M):
-              m=re.search(r"pc=([0-9a-fA-F]+)\\.\\.([0-9a-fA-F]+)",block)
+          for block in re.split(r"(?=^\s*[0-9a-fA-F]+ .*?FDE )",out,flags=re.M):
+              m=re.search(r"pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)",block)
               if m: frames.append((int(m.group(1),16),int(m.group(2),16)))
           def fde(addr):
               return next(((a,b) for a,b in frames if a<=addr<b),None)
           rel=run(["readelf","-rW",binary])
           sec=run(["readelf","-SW",binary])
-          m=re.search(r"\\[\\s*\\d+\\]\\s+\\.plt\\s+PROGBITS\\s+([0-9a-fA-F]+)",sec)
+          m=re.search(r"\[\s*\d+\]\s+\.plt\s+PROGBITS\s+([0-9a-fA-F]+)",sec)
           if not m: raise SystemExit("Could not locate .plt; refusing guessed PLT addresses")
           plt=int(m.group(1),16)
           names=("pthread_create","pthread_self","eglCreateContext","eglMakeCurrent",
@@ -63,7 +63,7 @@ jobs:
               if ".rela.plt" in line: active=True; continue
               if active and line.strip().startswith("Relocation section"): break
               if active:
-                  q=re.match(r"\\s*([0-9a-fA-F]+)\\s+\\S+\\s+\\S+\\s+\\S+\\s+(.+)",line)
+                  q=re.match(r"\s*([0-9a-fA-F]+)\s+\S+\s+\S+\s+\S+\s+(.+)",line)
                   if q: entries.append(q.group(2).split("+")[0].split("@")[0])
           stubs={plt+32+i*16:n for i,n in enumerate(entries)
                  if any(k in n for k in names)}
@@ -71,10 +71,10 @@ jobs:
           lines=dis.splitlines()
           ins=[]
           for idx,line in enumerate(lines):
-              q=re.match(r"\\s*([0-9a-fA-F]+):",line)
+              q=re.match(r"\s*([0-9a-fA-F]+):",line)
               if q: ins.append((int(q.group(1),16),idx,line))
           addr_to_idx={a:i for a,i,_ in ins}
-          callpat=re.compile(r"\\bbl\\s+0x0*([0-9a-fA-F]+)",re.I)
+          callpat=re.compile(r"\bbl\s+0x0*([0-9a-fA-F]+)",re.I)
           selected=[]
           for a,i,line in ins:
               q=callpat.search(line)
@@ -87,7 +87,7 @@ jobs:
           print("Exact target verified; disassembly excerpts use the exact ELF.")
           print("Callsite count:",len(selected))
           for site,name,owner in selected:
-              print(f"\\n===== {name} callsite=0x{site:x} FDE={owner} =====")
+              print(f"\n===== {name} callsite=0x{site:x} FDE={owner} =====")
               if site not in addr_to_idx: continue
               center=addr_to_idx[site]
               lo=max(0,center-18); hi=min(len(lines),center+19)
@@ -101,7 +101,7 @@ jobs:
                                  f"--stop-address=0x{end:x}",binary]))
                   else:
                       print("Owner FDE too large for full dump; callsite window retained.")
-          print("\\nInterpretation limit: callsite proximity and register setup are clues, not proof of runtime thread identity.")
+          print("\nInterpretation limit: callsite proximity and register setup are clues, not proof of runtime thread identity.")
           PY
       - uses: actions/upload-artifact@v4
         with:
