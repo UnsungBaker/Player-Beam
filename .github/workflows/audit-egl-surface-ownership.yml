@@ -1,0 +1,109 @@
+name: Audit EGL Surface Ownership APIs
+run-name: Map exact-build EGL context and surface ownership clues
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/audit-egl-surface-ownership.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LLVM tools
+        run: |
+          if ! command -v llvm-objdump >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y llvm
+          fi
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Map EGL surface and context APIs
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/egl-surface-ownership.txt"
+          import re, subprocess, sys
+          binary=sys.argv[1]
+          def run(args):
+              return subprocess.run(args,check=True,text=True,stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL).stdout
+          terms=re.compile(r'egl(GetCurrentContext|GetCurrentDisplay|GetCurrentSurface|QuerySurface|QueryContext|GetSurfaceAttrib|GetConfigAttrib|SwapBuffers|MakeCurrent|CreateWindowSurface|CreatePbufferSurface|DestroySurface|CreateContext|DestroyContext)|ANativeWindow(_fromSurface|_acquire|_release)?|AChoreographer',re.I)
+          dyn=run(["readelf","--dyn-syms","--wide",binary])
+          rel=run(["readelf","-rW",binary])
+          sec=run(["readelf","-SW",binary])
+          print("Exact target SHA-256 and Build ID verified.")
+          print("\n=== DYNAMIC SYMBOLS ===")
+          sym_names=[]
+          for line in dyn.splitlines():
+              if terms.search(line):
+                  print(line)
+                  m=re.search(r'\b([A-Za-z_][A-Za-z0-9_]*)(?:@[^ ]*)?$',line.strip())
+                  if m: sym_names.append(m.group(1))
+          print("\n=== RELOCATION ENTRIES ===")
+          rel_names=[]
+          for line in rel.splitlines():
+              if terms.search(line):
+                  print(line)
+                  m=re.search(r'\b([A-Za-z_][A-Za-z0-9_]*)(?:@[^ ]*)?(?:\s|$)',line)
+                  if m: rel_names.append(m.group(1))
+          m=re.search(r"\[\s*\d+\]\s+\.plt\s+PROGBITS\s+([0-9a-fA-F]+)",sec)
+          if not m:
+              print("\nNo .plt section; cannot map PLT stubs safely.")
+              raise SystemExit(0)
+          plt=int(m.group(1),16)
+          names=[]
+          in_plt=False
+          for line in rel.splitlines():
+              if ".rela.plt" in line: in_plt=True; continue
+              if in_plt and line.strip().startswith("Relocation section"): break
+              if in_plt:
+                  m=re.match(r"\s*([0-9a-fA-F]+)\s+\S+\s+\S+\s+\S+\s+(.+)",line)
+                  if m: names.append(m.group(2).split("+")[0].split("@")[0])
+          stubs={plt+32+i*16:name for i,name in enumerate(names) if terms.search(name)}
+          full=run(["llvm-objdump","-d","--print-imm-hex",binary])
+          pat=re.compile(r"^\s*([0-9a-fA-F]+):.*?\bbl\s+0x0*([0-9a-fA-F]+)",re.I)
+          refs={a:[] for a in stubs}
+          for line in full.splitlines():
+              m=pat.search(line)
+              if m:
+                  site,target=int(m.group(1),16),int(m.group(2),16)
+                  if target in refs: refs[target].append(site)
+          frames=run(["readelf","--debug-dump=frames",binary])
+          fdes=[]
+          for block in re.split(r"(?=^\s*[0-9a-fA-F]+ .*?FDE )",frames,flags=re.M):
+              m=re.search(r"pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)",block)
+              if m: fdes.append((int(m.group(1),16),int(m.group(2),16)))
+          def fde(a): return next(((x,y) for x,y in fdes if x<=a<y),None)
+          print("\n=== DIRECT BL CALLERS BY EGL/API STUB ===")
+          for addr,name in sorted(stubs.items()):
+              sites=refs[addr]
+              print(f"\n{name} PLT=0x{addr:x}; direct callers={len(sites)}")
+              for site in sites[:80]: print(f"  0x{site:x} FDE={fde(site)}")
+          print("\n=== RELEVANT STRING REFERENCES ===")
+          strings=run(["strings","-a",binary])
+          for line in strings.splitlines():
+              if terms.search(line): print(line[:240])
+          print("\nCaution: imports, strings, and static callsites do not prove runtime EGL surface ownership or render-thread identity.")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: egl-surface-ownership
+          path: ${{ runner.temp }}/egl-surface-ownership.txt
+          if-no-files-found: error
+          retention-days: 7
