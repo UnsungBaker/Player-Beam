@@ -8,7 +8,7 @@
 - Asset: `EntityOutline-1.11.1.levipack`
 - Asset size: 167,735 bytes
 - SHA-256 published by GitHub: `a6b3674e8589f2fcae133c3971939c6645a36ddf5a6b5bbe32115f010766b180`
-- Release notes state tested Minecraft versions 26.40–26.52; compatibility with 1.26.71.1 is not established.
+- Release notes state the author's tested range was 26.40–26.52. The user reports that the supplied EntityOutline mod also works on Minecraft 1.26.71.1; record this as user-observed compatibility evidence, not an independently reproduced test.
 - Repository contains README files only; no source code is published in the repository. The release asset is a compiled package and was not unpacked/inspected in this audit.
 
 ## Confirmed behavior from README
@@ -50,4 +50,4 @@ Use EntityOutline as a **behavioral/design reference only**:
 - Find safe box-drawing insertion point: NOT COMPLETE.
 - Fully validate Tessellator and RenderMesh arguments: NOT COMPLETE.
 - Apply `lineThickness`: NOT COMPLETE.
-- Test in Minecraft 1.26.71.1: NOT COMPLETE.
+- Test Player-Beam in Minecraft 1.26.71.1: NOT COMPLETE. (The user reports EntityOutline itself works on this version.)
