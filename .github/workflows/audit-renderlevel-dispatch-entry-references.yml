@@ -1,0 +1,73 @@
+name: Audit RenderLevel Dispatch Entry References
+run-name: Trace code references to RenderLevel wrapper dispatch slots
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/audit-renderlevel-dispatch-entry-references.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LLVM tools
+        run: |
+          if ! command -v llvm-objdump >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y llvm
+          fi
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Find references to wrapper relocation and slot neighborhood
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/renderlevel-dispatch-entry-references.txt"
+          import re, struct, subprocess, sys
+          binary=sys.argv[1]
+          out=subprocess.run(["llvm-objdump","-d","--print-imm-hex",binary],
+                             check=True,text=True,stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL).stdout
+          ins=[]
+          for line in out.splitlines():
+              m=re.match(r"\s*([0-9a-fA-F]+):\s+[0-9a-fA-F]+\s+(.+?)\s*$",line)
+              if m: ins.append((int(m.group(1),16),m.group(2)))
+          target_page=0x13ad0000
+          refs=[]
+          for i,(pc,asm) in enumerate(ins):
+              m=re.search(r"\badrp\s+(x\d+),\s*(?:0x)?([0-9a-fA-F]+)",asm)
+              if m and int(m.group(2),16)==target_page:
+                  refs.append(i)
+          print("Exact target SHA-256 and Build ID verified.")
+          print(f"ADRP references to page 0x{target_page:x}: {len(refs)}")
+          for idx in refs:
+              pc,asm=ins[idx]
+              print(f"\n===== ADRP ref at 0x{pc:x}: {asm} =====")
+              for j in range(idx,min(idx+20,len(ins))):
+                  print(f"{ins[j][0]:016x}: {ins[j][1]}")
+          print("\n===== Exact references to target wrapper address =====")
+          for i,(pc,asm) in enumerate(ins):
+              if re.search(r"\b(?:0x)?0*92acc8c\b",asm,re.I):
+                  print(f"{pc:016x}: {asm}")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renderlevel-dispatch-entry-references
+          path: ${{ runner.temp }}/renderlevel-dispatch-entry-references.txt
+          if-no-files-found: error
+          retention-days: 14
