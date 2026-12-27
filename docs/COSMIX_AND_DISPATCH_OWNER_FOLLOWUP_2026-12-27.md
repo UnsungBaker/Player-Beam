@@ -56,9 +56,9 @@ A broader audit workflow was added to dump all instruction windows that referenc
 
 - Workflow source: `.github/workflows/audit-dispatch-owner-dataflow.yml`
 - Commit: `11e6d11d13687686d4e968831264cf30eed70488`
-- Run: https://github.com/UnsungBaker/Player-Beam/actions/runs/52098298744
+- Run: https://github.com/UnsungBaker/Player-Beam/actions/runs/52098298810
 
-This workflow must verify the same exact target identity before analyzing the binary. Its output is pending at the time of this report.
+The exact target identity check passed. The broader disassembly/dataflow scan was still running when this report was updated.
 
 ## Decision and checklist
 
