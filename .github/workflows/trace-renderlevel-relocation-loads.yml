@@ -1,0 +1,112 @@
+name: Trace RenderLevel Relocation Loads
+run-name: Trace AArch64 loads that may reference RenderLevel relocation structures
+
+on:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/trace-renderlevel-relocation-loads.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  trace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install disassembly dependency
+        run: python3 -m pip install --user capstone
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Trace ADRP-based loads into candidate relocation range
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/renderlevel-relocation-load-trace.txt"
+          import struct, sys
+          from capstone import Cs, CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN
+          from capstone.arm64 import ARM64_OP_REG, ARM64_OP_MEM, ARM64_OP_IMM
+
+          path=sys.argv[1]
+          data=open(path,'rb').read()
+          if data[:4] != b'\x7fELF' or data[4] != 2 or data[5] != 1:
+              raise SystemExit("Expected ELF64 little-endian")
+          shoff=struct.unpack_from('<Q',data,40)[0]
+          shentsize,shnum,shstrndx=struct.unpack_from('<HHH',data,58)
+          shstr_hdr=shoff+shstrndx*shentsize
+          shstr_off,shstr_size=struct.unpack_from('<QQ',data,shstr_hdr+24)
+          shstr=data[shstr_off:shstr_off+shstr_size]
+          sections=[]
+          for i in range(shnum):
+              off=shoff+i*shentsize
+              name_idx,stype=struct.unpack_from('<II',data,off)
+              flags,addr,fileoff,size=struct.unpack_from('<QQQQ',data,off+8)
+              end=shstr.find(b'\0',name_idx)
+              name=shstr[name_idx:end].decode('utf-8','replace') if name_idx<len(shstr) else '?'
+              if flags & 0x4 and size and fileoff+size<=len(data):
+                  sections.append((name,addr,fileoff,size))
+          md=Cs(CS_ARCH_ARM64,CS_MODE_LITTLE_ENDIAN)
+          md.detail=True
+          lo,hi=0x13acfe00,0x13ad0500
+          total=hits=0
+          results=[]
+          for secname,base,off,size in sections:
+              regs={}
+              recent=[]
+              for ins in md.disasm(data[off:off+size],base):
+                  total+=1
+                  recent.append(ins)
+                  if len(recent)>8: recent.pop(0)
+                  ops=ins.operands
+                  if ins.mnemonic=="adrp" and len(ops)>=2 and ops[0].type==ARM64_OP_REG and ops[1].type==ARM64_OP_IMM:
+                      regs[ops[0].reg]=(ops[1].imm,ins.address,0)
+                      continue
+                  # Look for 64-bit loads whose base register came from ADRP.
+                  if ins.mnemonic.startswith("ldr") and len(ops)>=2 and ops[0].type==ARM64_OP_REG and ops[1].type==ARM64_OP_MEM:
+                      base_reg=ops[1].mem.base
+                      if base_reg in regs:
+                          page,adrp_addr,age=regs[base_reg]
+                          target=page+ops[1].mem.disp
+                          if lo<=target<hi:
+                              hits+=1
+                              results.append((ins.address,target,adrp_addr,ins.mnemonic,ins.op_str,secname,list(recent)))
+                  # Track simple ADD-immediate address formation too.
+                  if ins.mnemonic=="add" and len(ops)>=3 and ops[0].type==ARM64_OP_REG and ops[1].type==ARM64_OP_REG and ops[2].type==ARM64_OP_IMM:
+                      src=ops[1].reg
+                      if src in regs:
+                          page,adrp_addr,age=regs[src]
+                          target=page+ops[2].imm
+                          if lo<=target<hi:
+                              hits+=1
+                              results.append((ins.address,target,adrp_addr,ins.mnemonic,ins.op_str,secname,list(recent)))
+                  # Conservatively age ADRP values; retain for a short local sequence.
+                  for r,(p,a,n) in list(regs.items()):
+                      if ins.address-a>0x80:
+                          regs.pop(r,None)
+          print("Exact target SHA-256 and Build ID verified.")
+          print(f"Executable instructions decoded: {total}")
+          print(f"ADRP-based references into [{lo:#x}, {hi:#x}): {hits}")
+          for address,target,adrp_addr,mnemonic,op_str,secname,context in results:
+              print(f"\nSECTION {secname} use={address:#x} target={target:#x} adrp={adrp_addr:#x} {mnemonic} {op_str}")
+              for x in context:
+                  print(f"  {x.address:#x}: {x.mnemonic} {x.op_str}")
+          if not results:
+              print("No ADRP+LDR/ADD references into the candidate range were found by this local dataflow pattern.")
+          print("LIMIT: this does not cover pointer chains, literal loads, GOT indirection, register copies, or runtime-generated pointers.")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renderlevel-relocation-load-trace
+          path: ${{ runner.temp }}/renderlevel-relocation-load-trace.txt
+          if-no-files-found: error
+          retention-days: 14
