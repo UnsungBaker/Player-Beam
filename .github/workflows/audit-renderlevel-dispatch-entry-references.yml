@@ -57,7 +57,7 @@ jobs:
               name_idx,stype=struct.unpack_from('<II',data,off)
               flags,addr,offset,size=struct.unpack_from('<QQQQ',data,off+8)
               if (flags & 0x4) and stype != 8 and size:
-                  end=shstr.find(b'\\0',name_idx)
+                  end=shstr.find(b'\0',name_idx)
                   name=shstr[name_idx:end].decode('utf-8','replace') if name_idx < len(shstr) else '<bad-name>'
                   if offset+size > len(data):
                       raise SystemExit(f"Executable section {name} extends past EOF")
