@@ -54,7 +54,11 @@ jobs:
               if p_type==1 and (p_flags & 1) and p_filesz:
                   segments.append((p_vaddr,p_offset,p_filesz))
           print("Exact target SHA-256 and Build ID were verified before this scan.")
+          print(f"ELF file size: {len(data)} bytes")
+          print(f"Program headers: offset={phoff:#x}, entry_size={phentsize}, count={phnum}")
           print(f"Executable PT_LOAD segments: {len(segments)}")
+          for i,(va,fo,sz) in enumerate(segments):
+              print(f"  segment[{i}]: vaddr={va:#x}, file_offset={fo:#x}, file_size={sz:#x} ({sz} bytes)")
           target_page=0x13ad0000
           found=[]
           decoded=0
@@ -69,6 +73,8 @@ jobs:
                           found.append((ins,i))
           print(f"Decoded AArch64 instructions in executable segments: {decoded}")
           print(f"ADRP references to page 0x{target_page:x}: {len(found)}")
+          if decoded < 100000:
+              raise SystemExit(f"Refusing to treat scan as valid: only {decoded} instructions decoded; expected a full executable image scan.")
           for seq,idx in found:
               item=seq[idx]
               print(f"\n===== ADRP ref at 0x{item.address:x}: {item.mnemonic} {item.op_str} =====")
