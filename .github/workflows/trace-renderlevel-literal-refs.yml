@@ -7,6 +7,7 @@ on:
       - prototype/player-boxes
     paths:
       - ".github/workflows/trace-renderlevel-literal-refs.yml"
+      - "docs/TRACE_RENDERLEVEL_LITERAL_REFS_TRIGGER.md"
 
 permissions:
   contents: read
@@ -38,7 +39,7 @@ jobs:
           from capstone.arm64 import ARM64_OP_IMM
           path=sys.argv[1]
           data=open(path,'rb').read()
-          if data[:4] != b'\\x7fELF' or data[4] != 2 or data[5] != 1:
+          if data[:4] != b'\x7fELF' or data[4] != 2 or data[5] != 1:
               raise SystemExit("Expected ELF64 little-endian")
           shoff=struct.unpack_from('<Q',data,40)[0]
           shentsize,shnum,shstrndx=struct.unpack_from('<HHH',data,58)
@@ -50,7 +51,7 @@ jobs:
               off=shoff+i*shentsize
               name_idx,stype=struct.unpack_from('<II',data,off)
               flags,addr,fileoff,size=struct.unpack_from('<QQQQ',data,off+8)
-              end=shstr.find(b'\\0',name_idx)
+              end=shstr.find(b'\0',name_idx)
               name=shstr[name_idx:end].decode('utf-8','replace') if name_idx<len(shstr) else '?'
               if size and fileoff+size<=len(data):
                   sections.append((name,flags,addr,fileoff,size))
