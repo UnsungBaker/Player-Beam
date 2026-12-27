@@ -1,0 +1,91 @@
+name: Audit dispatch owner dataflow
+run-name: Inspect every exact-build reference to candidate dispatch table page
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/audit-dispatch-owner-dataflow.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LLVM tools
+        run: |
+          if ! command -v llvm-objdump >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y llvm
+          fi
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Dump all page references and relocation-backed table entries
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/dispatch-owner-dataflow.txt"
+          import struct, subprocess, sys
+          path=sys.argv[1]; data=open(path,'rb').read()
+          def sx(v,n):
+              s=1<<(n-1); return (v^s)-s
+          phoff=struct.unpack_from('<Q',data,32)[0]
+          entsz,num=struct.unpack_from('<HH',data,54)
+          segs=[]
+          for i in range(num):
+              o=phoff+i*entsz; typ,flags=struct.unpack_from('<II',data,o)
+              if typ==1 and flags&1:
+                  po,pv,_,fs=struct.unpack_from('<QQQQ',data,o+8)
+                  segs.append((pv,data[po:po+fs]))
+          page=0x13bc8000; refs=[]; scanned=0
+          for base,code in segs:
+              words=[struct.unpack_from('<I',code,o)[0] for o in range(0,len(code)-3,4)]
+              scanned+=len(words)
+              for i,w in enumerate(words):
+                  if (w&0x9f000000)!=0x90000000: continue
+                  pc=base+i*4
+                  immlo=(w>>29)&3; immhi=(w>>5)&0x7ffff
+                  target=(pc&~0xfff)+(sx((immhi<<2)|immlo,21)<<12)
+                  if target==page:
+                      refs.append((pc,w&31))
+          print('Exact target SHA-256 and Build ID verified.')
+          print(f'Executable instructions scanned: {scanned}')
+          print(f'ADRP references to 0x{page:x}: {len(refs)}')
+          for pc,reg in refs:
+              print(f'\n===== ADRP at 0x{pc:x}, base register x{reg} =====')
+              start=max(0,pc-0x30); stop=pc+0xa0
+              out=subprocess.run(['llvm-objdump','-d','--print-imm-hex',
+                f'--start-address=0x{start:x}',f'--stop-address=0x{stop:x}',path],
+                text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+              print(out.stdout)
+          print('\n===== Relocations in candidate 247-entry range =====')
+          rel=subprocess.run(['readelf','-rW',path],text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT).stdout
+          for line in rel.splitlines():
+              try:
+                  off=int(line.split()[0],16)
+              except Exception:
+                  continue
+              if 0x13bc81e0 <= off <= 0x13bc82c8:
+                  print(line)
+          print('\nCandidate exact slot: 0x13bc82b8')
+          print('Candidate relocation addend should be compared against RenderLevel candidate 0x0a4f8d0c.')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dispatch-owner-dataflow
+          path: ${{ runner.temp }}/dispatch-owner-dataflow.txt
+          if-no-files-found: error
+          retention-days: 14
