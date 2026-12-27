@@ -1,0 +1,98 @@
+name: Audit exact dispatch-slot references
+run-name: Trace exact references to candidate dispatch slot and table range
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/audit-exact-dispatch-slot.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LLVM tools
+        run: |
+          if ! command -v llvm-objdump >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y llvm
+          fi
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Trace exact slot materialization and nearby table references
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/exact-dispatch-slot.txt"
+          import struct, subprocess, sys, re, collections
+          path=sys.argv[1]; data=open(path,'rb').read()
+          def sx(v,n):
+              s=1<<(n-1); return (v^s)-s
+          phoff=struct.unpack_from('<Q',data,32)[0]
+          entsz,num=struct.unpack_from('<HH',data,54)
+          segs=[]
+          for i in range(num):
+              o=phoff+i*entsz; typ,flags=struct.unpack_from('<II',data,o)
+              if typ==1 and flags&1:
+                  po,pv,_,fs=struct.unpack_from('<QQQQ',data,o+8)
+                  segs.append((pv,data[po:po+fs]))
+          slot=0x13bc82b8; lo=0x13bc81f0; hi=lo+247*8
+          hits=[]; page_refs=0; insn_total=0
+          for base,code in segs:
+              words=[struct.unpack_from('<I',code,o)[0] for o in range(0,len(code)-3,4)]
+              for i,w in enumerate(words):
+                  pc=base+i*4; insn_total+=1
+                  if (w&0x9f000000)!=0x90000000: continue
+                  immlo=(w>>29)&3; immhi=(w>>5)&0x7ffff
+                  page=(pc&~0xfff)+(sx((immhi<<2)|immlo,21)<<12)
+                  if page not in (slot&~0xfff,lo&~0xfff): continue
+                  page_refs+=1; rd=w&31
+                  # inspect next 12 instructions for ADD immediate from ADRP base,
+                  # then load/store using the derived address register.
+                  for j in range(i+1,min(i+13,len(words))):
+                      a=words[j]; opc=(a>>29)&3
+                      if (a&0x7f000000)==0x11000000 and ((a>>5)&31)==rd:
+                          imm=((a>>10)&0xfff) << (12 if (a>>22)&1 else 0)
+                          addr=page+imm
+                          rn=a&31; dest=a&31
+                          if lo<=addr<hi or addr==slot:
+                              # show following instructions using resulting register
+                              uses=[]
+                              for k in range(j+1,min(j+7,len(words))):
+                                  q=words[k]
+                                  # common unsigned immediate LDR/STR 64-bit or 32-bit, base rn
+                                  if (q&0x3b000000)==0x39000000 and ((q>>5)&31)==rn:
+                                      uses.append((base+k*4,q))
+                              hits.append((pc,addr,base+j*4,uses,base))
+          print('Exact target SHA-256 and Build ID verified.')
+          print(f'Executable instructions scanned: {insn_total}')
+          print(f'ADRP refs to slot/table page: {page_refs}')
+          print(f'ADRP+ADD materializations inside 247-entry range: {len(hits)}')
+          for pc,addr,addpc,uses,base in hits[:250]:
+              print(f'ADRP=0x{pc:x} ADD=0x{addpc:x} address=0x{addr:x} exact_slot={addr==slot}')
+              for up,uw in uses:
+                  print(f'  memory-use=0x{up:x} insn=0x{uw:08x}')
+              start=max(base,pc-0x20); stop=addpc+0x38
+              out=subprocess.run(['llvm-objdump','-d','--print-imm-hex',f'--start-address=0x{start:x}',f'--stop-address=0x{stop:x}',path],text=True,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+              print(out.stdout)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-dispatch-slot
+          path: ${{ runner.temp }}/exact-dispatch-slot.txt
+          if-no-files-found: error
+          retention-days: 14
