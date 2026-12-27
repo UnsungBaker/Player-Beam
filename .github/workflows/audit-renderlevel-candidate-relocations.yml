@@ -1,0 +1,89 @@
+name: Audit RenderLevel Candidate Relocation Cluster
+run-name: Inspect relocation records in the low-offset RenderLevel candidate cluster
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/audit-renderlevel-candidate-relocations.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Decode relocation entries in candidate range
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/renderlevel-candidate-relocations.txt"
+          import struct, sys, collections
+          data=open(sys.argv[1],'rb').read()
+          if data[:4] != b'\x7fELF' or data[4] != 2 or data[5] != 1:
+              raise SystemExit("Expected ELF64 little-endian")
+          shoff=struct.unpack_from('<Q',data,40)[0]
+          shentsize,shnum,shstrndx=struct.unpack_from('<HHH',data,58)
+          shstr_hdr=shoff+shstrndx*shentsize
+          shstr_off,shstr_size=struct.unpack_from('<QQ',data,shstr_hdr+24)
+          shstr=data[shstr_off:shstr_off+shstr_size]
+          sections=[]
+          for i in range(shnum):
+              off=shoff+i*shentsize
+              name_idx,stype=struct.unpack_from('<II',data,off)
+              flags,addr,fileoff,size=struct.unpack_from('<QQQQ',data,off+8)
+              link,info=struct.unpack_from('<II',data,off+40)
+              entsize=struct.unpack_from('<Q',data,off+56)[0]
+              end=shstr.find(b'\0',name_idx)
+              name=shstr[name_idx:end].decode('utf-8','replace') if name_idx<len(shstr) else '?'
+              sections.append((name,stype,addr,fileoff,size,link,info,entsize))
+          lo,hi=0x13acfe00,0x13ad0500
+          allhits=[]
+          for name,stype,addr,fileoff,size,link,info,entsize in sections:
+              if stype not in (4,9):
+                  continue
+              if entsize==0:
+                  entsize=24 if stype==4 else 16
+              if entsize < (24 if stype==4 else 16) or fileoff+size>len(data):
+                  continue
+              for p in range(fileoff,fileoff+size,entsize):
+                  if stype==4:
+                      ro,ri,add=struct.unpack_from('<QQq',data,p)
+                  else:
+                      ro,ri=struct.unpack_from('<QQ',data,p); add=None
+                  if lo <= ro < hi:
+                      typ=ri & 0xffffffff
+                      sym=ri >> 32
+                      allhits.append((ro,name,typ,sym,add))
+          print("Exact target SHA-256 and Build ID verified.")
+          print(f"Candidate range: [{lo:#x}, {hi:#x})")
+          print(f"Relocation records in range: {len(allhits)}")
+          counts=collections.Counter((x[1],x[2]) for x in allhits)
+          for key,n in sorted(counts.items()):
+              print(f"  section={key[0]} type={key[1]} count={n}")
+          for ro,name,typ,sym,add in sorted(allhits):
+              print(f"{ro:#018x} {name} type={typ} symbol_index={sym} addend={add if add is not None else 'REL'}")
+          print("NOTE: relocation presence alone does not identify a C++ class, vtable, caller, or render thread.")
+          if not allhits:
+              raise SystemExit("No relocation records found in candidate range; verify range assumptions.")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renderlevel-candidate-relocations
+          path: ${{ runner.temp }}/renderlevel-candidate-relocations.txt
+          if-no-files-found: error
+          retention-days: 14
