@@ -53,8 +53,10 @@ jobs:
           md.detail=False
           # AArch64 instructions are fixed-width and 4-byte aligned. Keep scanning
           # across embedded data/invalid words instead of stopping at the first gap.
+          def skip_aarch64_word(code, offset, size, user_data):
+              return 4 if size >= 4 else 0
           md.skipdata=True
-          md.skipdata_setup=(".word", lambda code, offset, user_data: 4 if len(code) >= 4 else 0, None)
+          md.skipdata_setup=(".word", skip_aarch64_word, None)
           sections=[]
           for n in range(shnum):
               off=shoff+n*shentsize
@@ -77,35 +79,41 @@ jobs:
           decoded=0
           valid_instructions=0
           skipped_words=0
-          decoded_sections=[]
+          wrapper_mentions=[]
           for name,vaddr,offset,size in sections:
               code=data[offset:offset+size]
-              ins=list(md.disasm(code,vaddr))
-              decoded_sections.append((name,ins))
-              decoded += len(ins)
-              valid_instructions += sum(1 for item in ins if item.mnemonic != ".word")
-              skipped_words += sum(1 for item in ins if item.mnemonic == ".word")
-              for i,item in enumerate(ins):
-                  if item.mnemonic=="adrp":
+              # Stream instructions: materializing tens of millions of Capstone
+              # objects at once can exhaust runner memory.
+              for item in md.disasm(code,vaddr):
+                  decoded += 1
+                  if item.mnemonic == ".word":
+                      skipped_words += 1
+                      continue
+                  valid_instructions += 1
+                  if "92acc8c" in item.op_str.lower():
+                      wrapper_mentions.append((name,item.address,item.mnemonic,item.op_str))
+                  if item.mnemonic == "adrp":
                       operands=item.op_str.replace(" ","").lower()
                       if operands.endswith(f",#{hex(target_page)}") or operands.endswith(f",#{target_page:#x}"):
-                          found.append((ins,i))
+                          found.append((name,item.address,item.mnemonic,item.op_str))
           print(f"Decoded AArch64 entries including skipped data words: {decoded}")
           print(f"Valid decoded instructions: {valid_instructions}")
           print(f"Skipped 4-byte data/invalid words: {skipped_words}")
           print(f"ADRP references to page 0x{target_page:x}: {len(found)}")
           if decoded < 50000000 or valid_instructions < 1000000:
               raise SystemExit(f"Refusing to treat scan as valid: entries={decoded}, valid={valid_instructions}; expected a full executable image scan.")
-          for seq,idx in found:
-              item=seq[idx]
-              print(f"\n===== ADRP ref at 0x{item.address:x}: {item.mnemonic} {item.op_str} =====")
-              for nxt in seq[idx:min(idx+20,len(seq))]:
-                  print(f"{nxt.address:016x}: {nxt.mnemonic} {nxt.op_str}")
-          print("\n===== Instructions explicitly mentioning wrapper address 0x092acc8c =====")
-          for name,seq in decoded_sections:
-              for item in seq:
-                  if "92acc8c" in item.op_str.lower():
-                      print(f"[{name}] {item.address:016x}: {item.mnemonic} {item.op_str}")
+          for name,address,mnemonic,op_str in found:
+              print(f"\\n===== ADRP ref at 0x{address:x}: {mnemonic} {op_str} [{name}] =====")
+              section=next((s for s in sections if s[0]==name and s[1] <= address < s[1]+s[3]),None)
+              if section:
+                  sec_name,sec_va,sec_off,sec_size=section
+                  rel=address-sec_va
+                  snippet=code if False else data[sec_off+rel+4:sec_off+min(rel+80,sec_size)]
+                  for nxt in md.disasm(snippet,address+4):
+                      print(f"{nxt.address:016x}: {nxt.mnemonic} {nxt.op_str}")
+          print("\\n===== Instructions explicitly mentioning wrapper address 0x092acc8c =====")
+          for name,address,mnemonic,op_str in wrapper_mentions:
+              print(f"[{name}] {address:016x}: {mnemonic} {op_str}")
           PY
       - uses: actions/upload-artifact@v4
         with:
