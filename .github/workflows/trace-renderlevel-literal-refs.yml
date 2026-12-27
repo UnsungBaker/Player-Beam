@@ -1,0 +1,98 @@
+name: Trace RenderLevel Literal and ADR References
+run-name: Trace literal loads and ADR references around RenderLevel candidate relocations
+
+on:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/trace-renderlevel-literal-refs.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  trace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install disassembly dependency
+        run: python3 -m pip install --user capstone
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Scan literal loads, ADR, and embedded pointer words
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/renderlevel-literal-refs.txt"
+          import struct, sys
+          from capstone import Cs, CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN
+          from capstone.arm64 import ARM64_OP_IMM
+          path=sys.argv[1]
+          data=open(path,'rb').read()
+          if data[:4] != b'\\x7fELF' or data[4] != 2 or data[5] != 1:
+              raise SystemExit("Expected ELF64 little-endian")
+          shoff=struct.unpack_from('<Q',data,40)[0]
+          shentsize,shnum,shstrndx=struct.unpack_from('<HHH',data,58)
+          shstr_hdr=shoff+shstrndx*shentsize
+          shstr_off,shstr_size=struct.unpack_from('<QQ',data,shstr_hdr+24)
+          shstr=data[shstr_off:shstr_off+shstr_size]
+          sections=[]
+          for i in range(shnum):
+              off=shoff+i*shentsize
+              name_idx,stype=struct.unpack_from('<II',data,off)
+              flags,addr,fileoff,size=struct.unpack_from('<QQQQ',data,off+8)
+              end=shstr.find(b'\\0',name_idx)
+              name=shstr[name_idx:end].decode('utf-8','replace') if name_idx<len(shstr) else '?'
+              if size and fileoff+size<=len(data):
+                  sections.append((name,flags,addr,fileoff,size))
+          lo,hi=0x13acfe00,0x13ad0500
+          md=Cs(CS_ARCH_ARM64,CS_MODE_LITTLE_ENDIAN); md.detail=True
+          decoded=adr_hits=literal_hits=0
+          refs=[]
+          for name,flags,base,off,size in sections:
+              if not (flags & 0x4): continue
+              for ins in md.disasm(data[off:off+size],base):
+                  decoded+=1
+                  if ins.mnemonic=="adr" and len(ins.operands)>=2 and ins.operands[1].type==ARM64_OP_IMM:
+                      target=ins.operands[1].imm
+                      if lo<=target<hi:
+                          adr_hits+=1; refs.append((name,ins.address,"ADR",target,ins.mnemonic+" "+ins.op_str))
+                  if ins.mnemonic.startswith("ldr") and len(ins.operands)>=2 and ins.operands[1].type==ARM64_OP_IMM:
+                      target=ins.operands[1].imm
+                      if lo<=target<hi:
+                          literal_hits+=1; refs.append((name,ins.address,"LDR_LITERAL",target,ins.mnemonic+" "+ins.op_str))
+          print("Exact target SHA-256 and Build ID verified.")
+          print(f"Executable instructions decoded: {decoded}")
+          print(f"ADR direct references into candidate range: {adr_hits}")
+          print(f"LDR literal references into candidate range: {literal_hits}")
+          for row in refs:
+              print(f"{row[0]} use={row[1]:#x} kind={row[2]} target={row[3]:#x} {row[4]}")
+          # Look for 64-bit words in file-backed sections whose value itself points into
+          # the candidate range. This is a broad candidate list, not proof of code use.
+          word_hits=[]
+          for name,flags,base,off,size in sections:
+              for pos in range(off,off+size-7,8):
+                  value=struct.unpack_from('<Q',data,pos)[0]
+                  if lo<=value<hi:
+                      word_hits.append((name,base+(pos-off),value,flags))
+          print(f"Aligned 64-bit embedded words pointing into candidate range: {len(word_hits)}")
+          for name,va,value,flags in word_hits[:200]:
+              print(f"WORD section={name} va={va:#x} value={value:#x} flags={flags:#x}")
+          if len(word_hits)>200: print("WORD output truncated to first 200 matches.")
+          print("LIMIT: literal/ADR refs and embedded words do not establish runtime ownership, call dispatch, or render-thread identity.")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renderlevel-literal-refs
+          path: ${{ runner.temp }}/renderlevel-literal-refs.txt
+          if-no-files-found: error
+          retention-days: 14
