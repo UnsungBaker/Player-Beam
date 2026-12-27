@@ -1,0 +1,100 @@
+name: Audit RenderLevel Nearby Object Owner
+run-name: Inspect nearby render helper and returned object's callers
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/audit-renderlevel-nearby-object-owner.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LLVM tools
+        run: |
+          if ! command -v llvm-objdump >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y llvm
+          fi
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Trace nearby helper, RenderLevel and callers
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/renderlevel-nearby-object-owner.txt"
+          import re, struct, subprocess, sys
+          binary=sys.argv[1]
+          def run(args):
+              return subprocess.run(args,check=True,text=True,stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL).stdout
+          frames=[]
+          for line in run(["readelf","--debug-dump=frames",binary]).splitlines():
+              m=re.search(r"FDE .*?pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)",line)
+              if m: frames.append((int(m.group(1),16),int(m.group(2),16),line.strip()))
+          def fde(addr):
+              return next((x for x in frames if x[0]<=addr<x[1]),None)
+          targets=[0x0ad6984c,0x0ad69980,0x092acc8c,0x092acfac]
+          data=open(binary,"rb").read()
+          phoff=struct.unpack_from("<Q",data,32)[0]
+          phentsize,phnum=struct.unpack_from("<HH",data,54)
+          segs=[]
+          for i in range(phnum):
+              off=phoff+i*phentsize
+              typ,flags=struct.unpack_from("<II",data,off)
+              if typ==1 and flags&1:
+                  po,pv,_,fs=struct.unpack_from("<QQQQ",data,off+8)
+                  segs.append((pv,data[po:po+fs]))
+          calls={t:[] for t in targets}
+          for base,code in segs:
+              for off in range(0,len(code)-len(code)%4,4):
+                  ins=struct.unpack_from("<I",code,off)[0]
+                  if ins&0xfc000000==0x94000000:
+                      imm=ins&0x03ffffff
+                      if imm&(1<<25): imm-=1<<26
+                      dest=base+off+(imm<<2)
+                      if dest in calls: calls[dest].append(base+off)
+          print("Exact target SHA-256 and Build ID verified.")
+          for target in targets:
+              f=fde(target)
+              print(f"\n## Target 0x{target:x}; FDE={f[2] if f else 'unresolved'}")
+              if f:
+                  print(run(["llvm-objdump","-d","--print-imm-hex",
+                             f"--start-address=0x{f[0]:x}",
+                             f"--stop-address=0x{f[1]:x}",binary]))
+              sites=calls[target]
+              print(f"## Direct BL callers of 0x{target:x}: {len(sites)}")
+              for site in sites[:100]:
+                  owner=fde(site)
+                  print(f"callsite=0x{site:x}; FDE={owner[2] if owner else 'unresolved'}")
+                  if owner and owner[1]-owner[0]<=0x5000:
+                      print(run(["llvm-objdump","-d","--print-imm-hex",
+                                 f"--start-address=0x{owner[0]:x}",
+                                 f"--stop-address=0x{owner[1]:x}",binary]))
+                  elif owner:
+                      lo=max(owner[0],site-0x100); hi=min(owner[1],site+0x180)
+                      print(run(["llvm-objdump","-d","--print-imm-hex",
+                                 f"--start-address=0x{lo:x}",
+                                 f"--stop-address=0x{hi:x}",binary]))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renderlevel-nearby-object-owner
+          path: ${{ runner.temp }}/renderlevel-nearby-object-owner.txt
+          if-no-files-found: error
+          retention-days: 14
