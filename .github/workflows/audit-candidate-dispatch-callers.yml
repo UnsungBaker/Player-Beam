@@ -1,0 +1,85 @@
+name: Audit candidate dispatch-slot callers
+run-name: Find indirect calls through candidate table offset +0xc8
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/audit-candidate-dispatch-callers.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LLVM tools
+        run: |
+          if ! command -v llvm-objdump >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y llvm
+          fi
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Scan for calls through the candidate +0xc8 slot
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/candidate-dispatch-callers.txt"
+          import struct, subprocess, sys
+          path=sys.argv[1]; data=open(path,'rb').read()
+          phoff=struct.unpack_from('<Q',data,32)[0]
+          entsz,num=struct.unpack_from('<HH',data,54)
+          segs=[]
+          for i in range(num):
+              o=phoff+i*entsz; typ,flags=struct.unpack_from('<II',data,o)
+              if typ==1 and flags&1:
+                  po,pv,_,fs=struct.unpack_from('<QQQQ',data,o+8)
+                  segs.append((pv,data[po:po+fs]))
+          hits=[]; total=0; ldr_count=0
+          for base,code in segs:
+              words=[struct.unpack_from('<I',code,o)[0] for o in range(0,len(code)-3,4)]
+              total+=len(words)
+              for i,w in enumerate(words):
+                  # 64-bit unsigned-immediate LDR Xd,[Xn,#imm12*8]
+                  if (w & 0xffc00000) != 0xf9400000: continue
+                  imm=((w>>10)&0xfff)*8
+                  if imm != 0xc8: continue
+                  ldr_count+=1
+                  rd=w&31
+                  for j in range(i+1,min(i+13,len(words))):
+                      q=words[j]
+                      # BLR Xn
+                      if (q & 0xfffffc1f)==0xd63f0000 and ((q>>5)&31)==rd:
+                          hits.append((base+i*4,base+j*4,rd,w,q,base))
+                          break
+          print('Exact target SHA-256 and Build ID verified.')
+          print(f'Executable instructions scanned: {total}')
+          print(f'LDR X,[base,#0xc8] instructions: {ldr_count}')
+          print(f'Candidates followed by BLR of loaded register within 12 instructions: {len(hits)}')
+          for ldrpc,blrpc,reg,lw,bw,segbase in hits:
+              print(f'\n===== candidate load 0x{ldrpc:x}, BLR 0x{blrpc:x}, register x{reg} =====')
+              start=max(segbase,ldrpc-0x40); stop=blrpc+0x40
+              out=subprocess.run(['llvm-objdump','-d','--print-imm-hex',
+                f'--start-address=0x{start:x}',f'--stop-address=0x{stop:x}',path],
+                text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+              print(out.stdout)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-dispatch-callers
+          path: ${{ runner.temp }}/candidate-dispatch-callers.txt
+          if-no-files-found: error
+          retention-days: 14
