@@ -43,28 +43,39 @@ jobs:
           data=open(path,'rb').read()
           if data[:4] != b'\x7fELF' or data[4] != 2 or data[5] != 1:
               raise SystemExit("Expected ELF64 little-endian input")
-          phoff=struct.unpack_from('<Q',data,32)[0]
-          phentsize,phnum=struct.unpack_from('<HH',data,54)
+          shoff=struct.unpack_from('<Q',data,40)[0]
+          shentsize,shnum,shstrndx=struct.unpack_from('<HHH',data,58)
+          if not shoff or not shnum or shentsize < 64:
+              raise SystemExit("ELF section header table is unavailable or malformed")
+          shstr_off,shstr_size=struct.unpack_from('<QQ',data,shoff+shstrndx*shentsize+24)
+          shstr=data[shstr_off:shstr_off+shstr_size]
           md=Cs(CS_ARCH_ARM64,CS_MODE_LITTLE_ENDIAN)
           md.detail=False
-          segments=[]
-          for n in range(phnum):
-              off=phoff+n*phentsize
-              p_type,p_flags,p_offset,p_vaddr,p_paddr,p_filesz,p_memsz,p_align=struct.unpack_from('<IIQQQQQQ',data,off)
-              if p_type==1 and (p_flags & 1) and p_filesz:
-                  segments.append((p_vaddr,p_offset,p_filesz))
+          sections=[]
+          for n in range(shnum):
+              off=shoff+n*shentsize
+              name_idx,stype=struct.unpack_from('<II',data,off)
+              flags,addr,offset,size=struct.unpack_from('<QQQQ',data,off+8)
+              if (flags & 0x4) and stype != 8 and size:
+                  end=shstr.find(b'\\0',name_idx)
+                  name=shstr[name_idx:end].decode('utf-8','replace') if name_idx < len(shstr) else '<bad-name>'
+                  if offset+size > len(data):
+                      raise SystemExit(f"Executable section {name} extends past EOF")
+                  sections.append((name,addr,offset,size))
           print("Exact target SHA-256 and Build ID were verified before this scan.")
           print(f"ELF file size: {len(data)} bytes")
-          print(f"Program headers: offset={phoff:#x}, entry_size={phentsize}, count={phnum}")
-          print(f"Executable PT_LOAD segments: {len(segments)}")
-          for i,(va,fo,sz) in enumerate(segments):
-              print(f"  segment[{i}]: vaddr={va:#x}, file_offset={fo:#x}, file_size={sz:#x} ({sz} bytes)")
+          print(f"Section headers: offset={shoff:#x}, entry_size={shentsize}, count={shnum}, names_index={shstrndx}")
+          print(f"Executable SHF_EXECINSTR sections: {len(sections)}")
+          for i,(name,va,fo,sz) in enumerate(sections):
+              print(f"  section[{i}] {name}: vaddr={va:#x}, file_offset={fo:#x}, size={sz:#x} ({sz} bytes)")
           target_page=0x13ad0000
           found=[]
           decoded=0
-          for vaddr,offset,size in segments:
+          decoded_sections=[]
+          for name,vaddr,offset,size in sections:
               code=data[offset:offset+size]
               ins=list(md.disasm(code,vaddr))
+              decoded_sections.append((name,ins))
               decoded += len(ins)
               for i,item in enumerate(ins):
                   if item.mnemonic=="adrp":
@@ -81,10 +92,10 @@ jobs:
               for nxt in seq[idx:min(idx+20,len(seq))]:
                   print(f"{nxt.address:016x}: {nxt.mnemonic} {nxt.op_str}")
           print("\n===== Instructions explicitly mentioning wrapper address 0x092acc8c =====")
-          for vaddr,offset,size in segments:
-              for item in md.disasm(data[offset:offset+size],vaddr):
+          for name,seq in decoded_sections:
+              for item in seq:
                   if "92acc8c" in item.op_str.lower():
-                      print(f"{item.address:016x}: {item.mnemonic} {item.op_str}")
+                      print(f"[{name}] {item.address:016x}: {item.mnemonic} {item.op_str}")
           PY
       - uses: actions/upload-artifact@v4
         with:
