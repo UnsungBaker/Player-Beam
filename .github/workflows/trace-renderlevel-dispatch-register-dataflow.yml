@@ -64,6 +64,9 @@ jobs:
               return pc,seg_end
           md=Cs(CS_ARCH_ARM64,CS_MODE_LITTLE_ENDIAN)
           md.detail=True
+          # Preserve the linear sweep across embedded data/unknown words.
+          # Without skipdata, Capstone stops at the first undecodable word.
+          md.skipdata=True
           PAGE=0x13ad0000
           LO,HI=0x13acfe00,0x13ad0500
           adrp_total=0
