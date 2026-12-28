@@ -54,12 +54,12 @@ jobs:
               end=shstr.find(b'\0',name_idx)
               name=shstr[name_idx:end].decode('utf-8','replace') if name_idx<len(shstr) else '?'
               if size and fileoff+size<=len(data):
-                  sections.append((name,flags,addr,fileoff,size))
+                  sections.append((name,stype,flags,addr,fileoff,size))
           lo,hi=0x13acfe00,0x13ad0500
           md=Cs(CS_ARCH_ARM64,CS_MODE_LITTLE_ENDIAN); md.detail=True
           decoded=adr_hits=literal_hits=0
           refs=[]
-          for name,flags,base,off,size in sections:
+          for name,stype,flags,base,off,size in sections:
               if not (flags & 0x4): continue
               for ins in md.disasm(data[off:off+size],base):
                   decoded+=1
@@ -80,16 +80,26 @@ jobs:
           # Look for 64-bit words in file-backed sections whose value itself points into
           # the candidate range. This is a broad candidate list, not proof of code use.
           word_hits=[]
-          for name,flags,base,off,size in sections:
-              for pos in range(off,off+size-7,8):
+          # Only inspect allocated, file-backed, non-executable data sections.
+          # SHT_REL (9) and SHT_RELA (4) contain relocation records, not payload words;
+          # SHT_NOBITS (8) has no file-backed bytes to inspect.
+          scanned_data_sections=[]
+          for name,stype,flags,base,off,size in sections:
+              if not (flags & 0x2) or (flags & 0x4) or stype in (4,8,9):
+                  continue
+              scanned_data_sections.append(name)
+              first=off + ((-base) % 8)
+              for pos in range(first,off+size-7,8):
                   value=struct.unpack_from('<Q',data,pos)[0]
                   if lo<=value<hi:
                       word_hits.append((name,base+(pos-off),value,flags))
-          print(f"Aligned 64-bit embedded words pointing into candidate range: {len(word_hits)}")
+          print("Allocated non-executable data sections scanned (relocation and NOBITS sections excluded):")
+          for name in scanned_data_sections: print(f"DATA_SECTION {name}")
+          print(f"Aligned 64-bit data words pointing into candidate range: {len(word_hits)}")
           for name,va,value,flags in word_hits[:200]:
               print(f"WORD section={name} va={va:#x} value={value:#x} flags={flags:#x}")
           if len(word_hits)>200: print("WORD output truncated to first 200 matches.")
-          print("LIMIT: literal/ADR refs and embedded words do not establish runtime ownership, call dispatch, or render-thread identity.")
+          print("LIMIT: ADR/LDR literals and filtered data words do not establish runtime ownership, call dispatch, or render-thread identity.")
           PY
       - uses: actions/upload-artifact@v4
         with:
