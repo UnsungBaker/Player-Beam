@@ -41,7 +41,7 @@ jobs:
 
           path=sys.argv[1]
           data=open(path,'rb').read()
-          if data[:4] != b'\\x7fELF' or data[4] != 2 or data[5] != 1:
+          if data[:4] != b'\x7fELF' or data[4] != 2 or data[5] != 1:
               raise SystemExit('Expected ELF64 little-endian')
           phoff=struct.unpack_from('<Q',data,32)[0]
           phentsize,phnum=struct.unpack_from('<HH',data,54)
@@ -56,7 +56,7 @@ jobs:
           fr=subprocess.run(['readelf','--debug-dump=frames',path],text=True,
                             stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True).stdout
           for line in fr.splitlines():
-              m=re.search(r'FDE .*?pc=([0-9a-fA-F]+)\\.\\.([0-9a-fA-F]+)',line)
+              m=re.search(r'FDE .*?pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)',line)
               if m: frames.append((int(m.group(1),16),int(m.group(2),16)))
           frames.sort()
           frame_starts=[x[0] for x in frames]
@@ -144,11 +144,11 @@ jobs:
           print(f'Tracked memory/register-alias uses: {sum(len(x[3]) for x in results)}')
           print(f'Tracked memory accesses resolving into candidate range 0x{LO:x}..0x{HI:x}: {sum(len(x[4]) for x in results)}')
           for pc,fs,fe,trace,hits in results:
-              print(f'\\n===== ADRP 0x{pc:x}; FDE 0x{fs:x}..0x{fe:x}; candidate hits={len(hits)} =====')
+              print(f'\n===== ADRP 0x{pc:x}; FDE 0x{fs:x}..0x{fe:x}; candidate hits={len(hits)} =====')
               for addr,mn,ops,eff,kind in trace:
                   suffix=f' effective=0x{eff:x}' if eff is not None else ''
                   print(f'0x{addr:x}: {mn} {ops}{suffix} [{kind}]')
-          print('\\nLIMIT: bounded intraprocedural tracking only; no arbitrary pointer chains, GOT indirection, spills/reloads, control-flow merges, runtime initialization, or thread ownership.')
+          print('\nLIMIT: bounded intraprocedural tracking only; no arbitrary pointer chains, GOT indirection, spills/reloads, control-flow merges, runtime initialization, or thread ownership.')
           PY
       - uses: actions/upload-artifact@v4
         with:
