@@ -1,5 +1,5 @@
 name: Trace RenderLevel Dispatch Register Dataflow
-run-name: Follow ADRP-derived registers into the RenderLevel dispatch cluster
+run-name: Optimized ADRP-derived register trace for RenderLevel dispatch
 
 on:
   workflow_dispatch:
@@ -30,17 +30,18 @@ jobs:
             "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
           test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
             "fe42af0577971740c92ff18cd32978ef4287d824"
-      - name: Trace register-derived accesses to candidate table
+      - name: Trace candidate FDEs only
         run: |
           set -euo pipefail
           python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/renderlevel-dispatch-register-dataflow.txt"
-          import re, struct, subprocess, sys
+          import bisect, re, struct, subprocess, sys
+          from collections import defaultdict
           from capstone import Cs, CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN
           from capstone.arm64 import ARM64_OP_REG, ARM64_OP_IMM, ARM64_OP_MEM
 
           path=sys.argv[1]
           data=open(path,'rb').read()
-          if data[:4] != b'\x7fELF' or data[4] != 2 or data[5] != 1:
+          if data[:4] != b'\\x7fELF' or data[4] != 2 or data[5] != 1:
               raise SystemExit('Expected ELF64 little-endian')
           phoff=struct.unpack_from('<Q',data,32)[0]
           phentsize,phnum=struct.unpack_from('<HH',data,54)
@@ -50,94 +51,104 @@ jobs:
               typ,flags=struct.unpack_from('<II',data,o)
               if typ==1 and flags&1:
                   po,pv,_,fs=struct.unpack_from('<QQQQ',data,o+8)
-                  segments.append((pv,data[po:po+fs]))
+                  segments.append((pv,po,fs))
           frames=[]
           fr=subprocess.run(['readelf','--debug-dump=frames',path],text=True,
                             stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True).stdout
           for line in fr.splitlines():
-              m=re.search(r'FDE .*?pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)',line)
+              m=re.search(r'FDE .*?pc=([0-9a-fA-F]+)\\.\\.([0-9a-fA-F]+)',line)
               if m: frames.append((int(m.group(1),16),int(m.group(2),16)))
           frames.sort()
-          def find_frame(pc, seg_end):
-              for a,b in frames:
-                  if a<=pc<b: return a,b
-              return pc,seg_end
-          md=Cs(CS_ARCH_ARM64,CS_MODE_LITTLE_ENDIAN)
-          md.detail=True
-          # Preserve the linear sweep across embedded data/unknown words.
-          # Without skipdata, Capstone stops at the first undecodable word.
-          md.skipdata=True
+          frame_starts=[x[0] for x in frames]
           PAGE=0x13ad0000
           LO,HI=0x13acfe00,0x13ad0500
-          adrp_total=0
-          starts=[]
-          for base,code in segments:
-              for ins in md.disasm(code,base):
-                  if ins.mnemonic!='adrp': continue
-                  adrp_total+=1
-                  if len(ins.operands)<2 or ins.operands[0].type!=ARM64_OP_REG or ins.operands[1].type!=ARM64_OP_IMM:
+
+          # Fast raw-word candidate scan; Capstone validates only the small
+          # set of candidate functions, rather than linearly decoding 325 MB.
+          roots=[]
+          raw_candidates=0
+          for vaddr,foff,size in segments:
+              end=foff+size
+              for off in range(foff,end-3,4):
+                  w=struct.unpack_from('<I',data,off)[0]
+                  if (w & 0x9f000000) != 0x90000000:
                       continue
-                  if ins.operands[1].imm==PAGE:
-                      starts.append((ins.address,ins.operands[0].reg,base,base+len(code)))
-          print('Exact target SHA-256 and Build ID verified.')
-          print(f'Executable ADRP instructions decoded: {adrp_total}')
-          print(f'ADRP instructions targeting page 0x{PAGE:x}: {len(starts)}')
-          print('Method: follow the ADRP destination register and simple MOV/ADD/SUB aliases within its FDE; report memory operands and derived addresses.')
+                  raw_candidates+=1
+                  immlo=(w>>29)&3
+                  immhi=(w>>5)&0x7ffff
+                  imm=(immhi<<2)|immlo
+                  if imm & (1<<20): imm-=1<<21
+                  pc=vaddr+(off-foff)
+                  target=((pc & ~0xfff)+(imm<<12))
+                  if target != PAGE:
+                      continue
+                  idx=bisect.bisect_right(frame_starts,pc)-1
+                  if idx>=0 and frames[idx][0] <= pc < frames[idx][1]:
+                      fs,fe=frames[idx]
+                  else:
+                      fs,fe=pc,pc+0x100
+                  roots.append((pc,w&31,fs,fe,vaddr,foff,size))
+
+          groups=defaultdict(list)
+          for item in roots:
+              pc,reg,fs,fe,vaddr,foff,size=item
+              groups[(fs,fe,vaddr,foff,size)].append((pc,reg))
+          md=Cs(CS_ARCH_ARM64,CS_MODE_LITTLE_ENDIAN)
+          md.detail=True
+          md.skipdata=True
           results=[]
-          for pc,reg,segbase,segend in starts:
-              fstart,fend=find_frame(pc,segend)
-              code_start=max(segbase,fstart)
-              code_end=min(segend,fend)
-              raw=data # map virtual address to file segment below
-              seg=next((s for s in segments if s[0]==segbase),None)
-              if not seg: continue
-              blob=seg[1][code_start-segbase:code_end-segbase]
-              tracked={reg:0}
-              trace=[]
-              for ins in md.disasm(blob,code_start):
-                  if ins.address<=pc: continue
-                  if ins.address>=code_end: break
-                  # Record accesses through currently tracked base/index registers.
-                  for op in ins.operands:
-                      if op.type==ARM64_OP_MEM:
-                          b=op.mem.base; ix=op.mem.index
-                          if b in tracked:
-                              addr=PAGE+tracked[b]+op.mem.disp
-                              trace.append((ins.address,ins.mnemonic,ins.op_str,addr,'mem-base'))
-                          if ix in tracked:
-                              trace.append((ins.address,ins.mnemonic,ins.op_str,None,'mem-index'))
-                  # Track simple register copies and immediate address arithmetic.
-                  dst=ins.operands[0].reg if ins.operands and ins.operands[0].type==ARM64_OP_REG else None
-                  newval=None
-                  if dst is not None and ins.mnemonic in ('mov','orr') and len(ins.operands)>=2:
-                      src=ins.operands[1]
-                      if src.type==ARM64_OP_REG and src.reg in tracked:
-                          newval=tracked[src.reg]
-                  if dst is not None and ins.mnemonic in ('add','sub') and len(ins.operands)>=3:
-                      src,imm=ins.operands[1],ins.operands[2]
-                      if src.type==ARM64_OP_REG and src.reg in tracked and imm.type==ARM64_OP_IMM:
-                          newval=tracked[src.reg]+(imm.imm if ins.mnemonic=='add' else -imm.imm)
-                  # A written destination kills its previous value unless rederived above.
-                  try: _,writes=ins.regs_access()
-                  except Exception: writes=[]
-                  if dst is not None and dst in writes:
-                      tracked.pop(dst,None)
-                      if newval is not None: tracked[dst]=newval
-                  if len(trace)>=120: break
-              relevant=[r for r in trace if r[4]=='mem-base' and r[3] is not None and LO<=r[3]<HI]
-              if trace:
-                  results.append((pc,fstart,fend,trace,relevant))
-          total_refs=sum(len(x[3]) for x in results)
-          total_hits=sum(len(x[4]) for x in results)
+          for (fs,fe,vaddr,foff,size),group_roots in groups.items():
+              cs=max(fs,vaddr)
+              ce=min(fe,vaddr+size)
+              if ce<=cs: continue
+              blob=data[foff+(cs-vaddr):foff+(ce-vaddr)]
+              insns=list(md.disasm(blob,cs))
+              for pc,reg in group_roots:
+                  tracked={reg:0}
+                  trace=[]
+                  for ins in insns:
+                      if ins.address<=pc: continue
+                      for op in ins.operands:
+                          if op.type==ARM64_OP_MEM:
+                              b=op.mem.base; ix=op.mem.index
+                              if b in tracked:
+                                  eff=PAGE+tracked[b]+op.mem.disp
+                                  trace.append((ins.address,ins.mnemonic,ins.op_str,eff,'mem-base'))
+                              if ix in tracked:
+                                  trace.append((ins.address,ins.mnemonic,ins.op_str,None,'mem-index'))
+                      dst=ins.operands[0].reg if ins.operands and ins.operands[0].type==ARM64_OP_REG else None
+                      newval=None
+                      if dst is not None and ins.mnemonic in ('mov','orr') and len(ins.operands)>=2:
+                          src=ins.operands[1]
+                          if src.type==ARM64_OP_REG and src.reg in tracked:
+                              newval=tracked[src.reg]
+                      if dst is not None and ins.mnemonic in ('add','sub') and len(ins.operands)>=3:
+                          src,imm=ins.operands[1],ins.operands[2]
+                          if src.type==ARM64_OP_REG and src.reg in tracked and imm.type==ARM64_OP_IMM:
+                              newval=tracked[src.reg]+(imm.imm if ins.mnemonic=='add' else -imm.imm)
+                      try: _,writes=ins.regs_access()
+                      except Exception: writes=[]
+                      if dst is not None and dst in writes:
+                          tracked.pop(dst,None)
+                          if newval is not None: tracked[dst]=newval
+                      if len(trace)>=120: break
+                  hits=[r for r in trace if r[4]=='mem-base' and r[3] is not None and LO<=r[3]<HI]
+                  if trace: results.append((pc,fs,fe,trace,hits))
+
+          print('Exact target SHA-256 and Build ID verified.')
+          print(f'Raw AArch64 ADRP-encoding candidates: {raw_candidates}')
+          print(f'ADRP roots targeting page 0x{PAGE:x} inside known FDEs: {len(roots)}')
+          print(f'Unique candidate FDEs decoded: {len(groups)}')
+          print('Method: raw encoding prefilter, Capstone validation in candidate FDEs, then bounded MOV/ORR/ADD/SUB alias tracking.')
           print(f'ADRP roots with at least one tracked use: {len(results)}')
-          print(f'Tracked memory/register-alias uses: {total_refs}')
-          print(f'Tracked memory accesses resolving into candidate range 0x{LO:x}..0x{HI:x}: {total_hits}')
+          print(f'Tracked memory/register-alias uses: {sum(len(x[3]) for x in results)}')
+          print(f'Tracked memory accesses resolving into candidate range 0x{LO:x}..0x{HI:x}: {sum(len(x[4]) for x in results)}')
           for pc,fs,fe,trace,hits in results:
-              print(f'\n===== ADRP 0x{pc:x}; FDE 0x{fs:x}..0x{fe:x}; candidate hits={len(hits)} =====')
+              print(f'\\n===== ADRP 0x{pc:x}; FDE 0x{fs:x}..0x{fe:x}; candidate hits={len(hits)} =====')
               for addr,mn,ops,eff,kind in trace:
                   suffix=f' effective=0x{eff:x}' if eff is not None else ''
                   print(f'0x{addr:x}: {mn} {ops}{suffix} [{kind}]')
-          print('\nLIMIT: this is bounded intraprocedural tracking for ADRP-derived registers and simple MOV/ADD/SUB aliases. It does not resolve arbitrary pointer chains, GOT indirection, spills/reloads, PHI/control-flow merges, runtime initialization, or thread ownership.')
+          print('\\nLIMIT: bounded intraprocedural tracking only; no arbitrary pointer chains, GOT indirection, spills/reloads, control-flow merges, runtime initialization, or thread ownership.')
           PY
       - uses: actions/upload-artifact@v4
         with:
