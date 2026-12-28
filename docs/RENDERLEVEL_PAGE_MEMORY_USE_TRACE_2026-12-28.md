@@ -1,16 +1,17 @@
-# RenderLevel page memory-use trace — 2026-12-28
+# RenderLevel candidate page memory-use trace — 2026-12-28
 
-This report records the corrected scanner setup before the next run.
+## Purpose
 
-Target binary:
-- Release: https://github.com/UnsungBaker/Player-Beam/releases/tag/binary-test3
-- SHA-256: `7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329`
-- Build ID: `fe42af0577971740c92ff18cd32978ef4287d824`
+Run the bounded static scan in `.github/workflows/trace-renderlevel-page-memory-uses.yml` against the exact Minecraft 1.26.71.1 target ELF from release `binary-test3`.
 
-The first workflow attempt downloaded and verified the exact binary, then failed at the ELF magic check because the Python byte literal was double-escaped in the YAML heredoc. That attempt produced no memory-reference findings.
+The workflow verifies the target SHA-256 and ELF Build ID before scanning executable AArch64 sections. It uses NumPy to identify ADRP instruction candidates targeting pages `0x13acf000` and `0x13ad0000`, then disassembles only short instruction windows to look for memory accesses into `0x13acfe00..0x13ad0500`.
 
-The workflow was corrected to use the actual ELF magic bytes and NUL byte in section-name parsing. The disassembly scan was also changed to stream executable instructions and decode only a short look-ahead after matching ADRP instructions, avoiding a full in-memory instruction list.
+## Previous attempt
 
-The next workflow run must still establish its own result. No conclusion about references into the candidate range is drawn from the failed attempt.
+The previous attempt downloaded and verified the target ELF, but the scanner step was cancelled before producing a report. The scanner was then corrected to use explicit ELF magic and NUL bytes and to use a vectorized AArch64 word scan.
 
-Even a successful static scan is limited: it cannot prove runtime execution, exact object type, ownership, or render-thread identity.
+## Interpretation limits
+
+A positive result identifies candidate static references only; it does not prove runtime use, object type, ownership, or render-thread identity. A zero result does not rule out pointer chains, literal loads, GOT indirection, copied registers, or dynamically produced pointers.
+
+No runtime hook, Tessellator call, RenderMesh payload, or package is changed by this analysis.
