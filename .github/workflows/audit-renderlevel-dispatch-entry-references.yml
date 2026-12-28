@@ -118,6 +118,35 @@ jobs:
                   snippet=code if False else data[sec_off+rel+4:sec_off+min(rel+80,sec_size)]
                   for nxt in md.disasm(snippet,address+4):
                       print(f"{nxt.address:016x}: {nxt.mnemonic} {nxt.op_str}")
+          target_wrapper=0x092acc8c
+          print(f"\\n===== Disassembly around wrapper address 0x{target_wrapper:08x} =====")
+          wrapper_section=next((s for s in sections if s[1] <= target_wrapper < s[1]+s[3]),None)
+          if wrapper_section:
+              sec_name,sec_va,sec_off,sec_size=wrapper_section
+              rel=target_wrapper-sec_va
+              lo=max(0,rel-0x100)
+              hi=min(sec_size,rel+0x180)
+              lo -= lo % 4
+              snippet=data[sec_off+lo:sec_off+hi]
+              for insn in md.disasm(snippet,sec_va+lo):
+                  marker=" <== wrapper>" if insn.address == target_wrapper else ""
+                  print(f"{insn.address:016x}: {insn.mnemonic} {insn.op_str}{marker}")
+          else:
+              print("Wrapper address is not inside a scanned executable section.")
+
+          needle=struct.pack("<Q",target_wrapper)
+          pointer_hits=[]
+          pos=0
+          while True:
+              pos=data.find(needle,pos)
+              if pos < 0:
+                  break
+              pointer_hits.append(pos)
+              pos += 1
+          print(f"\\n===== Exact 64-bit file occurrences of 0x{target_wrapper:08x}: {len(pointer_hits)} =====")
+          for pos in pointer_hits[:100]:
+              print(f"file_offset=0x{pos:x}")
+
           print("\\n===== Instructions explicitly mentioning wrapper address 0x092acc8c =====")
           for name,address,mnemonic,op_str in wrapper_mentions:
               print(f"[{name}] {address:016x}: {mnemonic} {op_str}")
