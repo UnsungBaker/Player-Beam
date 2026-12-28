@@ -1,0 +1,85 @@
+name: Inspect RenderLevel Page Accessor Provenance
+run-name: Inspect x23 and x24 provenance for RenderLevel page accesses
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/inspect-renderlevel-page-accessor-provenance.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Capstone
+        run: python3 -m pip install --user --break-system-packages capstone
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Disassemble candidate FDEs and find direct callers
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/renderlevel-page-accessor-provenance.txt"
+          import struct, subprocess, sys
+          from capstone import Cs, CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN
+          from capstone.arm64 import ARM64_OP_REG, ARM64_OP_IMM
+
+          path=sys.argv[1]
+          data=open(path,'rb').read()
+          phoff=struct.unpack_from('<Q',data,32)[0]
+          phentsize,phnum=struct.unpack_from('<HH',data,54)
+          segs=[]
+          for i in range(phnum):
+              o=phoff+i*phentsize
+              typ,flags=struct.unpack_from('<II',data,o)
+              if typ==1 and flags&1:
+                  po,pv,_,fs=struct.unpack_from('<QQQQ',data,o+8)
+                  segs.append((pv,po,fs))
+          targets=[(0x92c7fc0,0x92c9410,0x92c8b9c,'x24'),
+                   (0x92ec2f8,0x92ec638,0x92ec3e8,'x23')]
+          md=Cs(CS_ARCH_ARM64,CS_MODE_LITTLE_ENDIAN); md.detail=True
+          all_ins=[]
+          for v,p,s in segs:
+              blob=data[p:p+s]
+              all_ins.extend(md.disasm(blob,v))
+          all_ins.sort(key=lambda x:x.address)
+          print('Exact target SHA-256 and Build ID verified.')
+          print('Candidate page accesses use effective address 0x13ad0000; inspecting full containing FDEs.')
+          for start,end,root,regname in targets:
+              insns=[i for i in all_ins if start<=i.address<end]
+              print(f'\n===== FDE 0x{start:x}..0x{end:x}; ADRP root 0x{root:x}; tracked base {regname} =====')
+              for i in insns:
+                  mark=' <== ADRP root' if i.address==root else ''
+                  try: _,writes=i.regs_access()
+                  except Exception: writes=[]
+                  names=[]
+                  for r in writes:
+                      n=i.reg_name(r)
+                      if n in ('x23','w23','x24','w24'): names.append(n)
+                  if names: mark += ' <== writes '+','.join(names)
+                  print(f'0x{i.address:x}: {i.mnemonic} {i.op_str}{mark}')
+          print('\n===== Direct BL callers of candidate FDE entry addresses =====')
+          entries={s for s,_,_,_ in targets}
+          for i in all_ins:
+              if i.mnemonic=='bl' and i.operands and i.operands[0].type==ARM64_OP_IMM:
+                  dest=i.operands[0].imm
+                  if dest in entries:
+                      print(f'0x{i.address:x}: bl 0x{dest:x}')
+          print('\nLIMIT: direct-call scan does not include indirect calls, function pointers, tail calls, or runtime-generated dispatch.')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renderlevel-page-accessor-provenance
+          path: ${{ runner.temp }}/renderlevel-page-accessor-provenance.txt
+          if-no-files-found: error
+          retention-days: 14
