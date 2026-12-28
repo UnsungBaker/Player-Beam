@@ -150,6 +150,39 @@ jobs:
                   print(f'0x{addr:x}: {mn} {ops}{suffix} [{kind}]')
           print('\nLIMIT: bounded intraprocedural tracking only; no arbitrary pointer chains, GOT indirection, spills/reloads, control-flow merges, runtime initialization, or thread ownership.')
           PY
+      - name: Inspect x23 and x24 provenance in candidate FDEs
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee -a "$RUNNER_TEMP/renderlevel-dispatch-register-dataflow.txt"
+          import struct, subprocess, sys
+          from capstone import Cs, CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN
+          path=sys.argv[1]; data=open(path,'rb').read()
+          phoff=struct.unpack_from('<Q',data,32)[0]; ents,num=struct.unpack_from('<HH',data,54)
+          segs=[]
+          for n in range(num):
+              o=phoff+n*ents; typ,flags=struct.unpack_from('<II',data,o)
+              if typ==1 and flags&1:
+                  po,pv,_,sz=struct.unpack_from('<QQQQ',data,o+8); segs.append((pv,po,sz))
+          ranges=[(0x92c7fc0,0x92c9410,0x92c8b9c,'x24'),(0x92ec2f8,0x92ec638,0x92ec3e8,'x23')]
+          md=Cs(CS_ARCH_ARM64,CS_MODE_LITTLE_ENDIAN); md.detail=True
+          print('\\n===== Full candidate FDE disassembly / tracked-register writes =====')
+          for start,end,root,regname in ranges:
+              print(f'\\n--- FDE 0x{start:x}..0x{end:x}; ADRP root 0x{root:x}; base {regname} ---')
+              found=False
+              for v,off,size in segs:
+                  if v<=start and end<=v+size:
+                      blob=data[off+(start-v):off+(end-v)]
+                      for ins in md.disasm(blob,start):
+                          try: _,writes=ins.regs_access()
+                          except Exception: writes=[]
+                          names=[ins.reg_name(r) for r in writes if ins.reg_name(r) in ('x23','w23','x24','w24')]
+                          tag=' <== ADRP root' if ins.address==root else ''
+                          if names: tag+=' <== writes '+','.join(names)
+                          print(f'0x{ins.address:x}: {ins.mnemonic} {ins.op_str}{tag}')
+                      found=True; break
+              if not found: print('FDE not covered by executable PT_LOAD segment')
+          print('\\nLIMIT: this disassembly shows local register writes only; it does not establish runtime thread ownership or indirect callers.')
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: renderlevel-dispatch-register-dataflow
