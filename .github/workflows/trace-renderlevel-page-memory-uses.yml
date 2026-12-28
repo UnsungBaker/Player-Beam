@@ -111,38 +111,81 @@ jobs:
               print(f"section={row[0]} ADRP=0x{row[1]:x} access=0x{row[2]:x} {row[3]} {row[4]} -> {row[5]:#x}")
           print("LIMIT: this is a bounded static ADRP+short-window scan; it does not resolve pointer chains, indirect dataflow, runtime execution, ownership, or render-thread identity.")
           PY
-      - name: Find dynamic relocations that point into the candidate region
+      - name: Resolve RELA and packed RELR pointers into the candidate region
         run: |
           set -euo pipefail
           python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee -a "$RUNNER_TEMP/renderlevel-page-memory-uses.txt"
-          import re, subprocess, sys
+          import struct, sys
+          data = open(sys.argv[1], "rb").read()
           lo, hi = 0x13acfe00, 0x13ad0500
-          output = subprocess.check_output(["readelf", "-rW", sys.argv[1]], text=True, errors="replace")
-          incoming = []
-          inside = []
-          for line in output.splitlines():
-              parts = line.split()
-              if len(parts) < 5 or not re.fullmatch(r"[0-9a-fA-F]+", parts[0]):
-                  continue
-              if not any(token.startswith("R_AARCH64_") for token in parts):
-                  continue
-              kind = next((token for token in parts if token.startswith("R_AARCH64_")), None)
-              if kind is None:
-                  continue
-              try:
-                  offset = int(parts[0], 16)
-                  addend = int(parts[-1], 16)
-              except ValueError:
-                  continue
-              if lo <= offset < hi:
-                  inside.append((offset, kind, addend))
-              if lo <= addend < hi:
-                  incoming.append((offset, kind, addend))
-          print(f"Dynamic relocation destinations inside candidate region: {len(inside)}")
-          print(f"Dynamic relocations with addends pointing into candidate region: {len(incoming)}")
-          for offset, kind, addend in incoming:
-              print(f"INCOMING relocation_slot=0x{offset:x} type={kind} addend=0x{addend:x}")
-          print("LIMIT: relocation addends identify static pointer values only; they do not establish which code reads the slots or when.")
+          if data[:4] != bytes([0x7f,0x45,0x4c,0x46]) or data[4] != 2 or data[5] != 1:
+              raise SystemExit("Expected ELF64 little-endian")
+          shoff = struct.unpack_from("<Q", data, 40)[0]
+          phoff = struct.unpack_from("<Q", data, 32)[0]
+          shentsize, shnum, shstrndx = struct.unpack_from("<HHH", data, 58)
+          phentsize, phnum = struct.unpack_from("<HH", data, 54)
+          shstr_off, shstr_size = struct.unpack_from("<QQ", data, shoff + shstrndx*shentsize + 24)
+          shstr = data[shstr_off:shstr_off+shstr_size]
+          loads = []
+          for i in range(phnum):
+              off = phoff + i*phentsize
+              p_type = struct.unpack_from("<I", data, off)[0]
+              if p_type == 1:
+                  p_offset, p_vaddr, p_filesz = struct.unpack_from("<QQQ", data, off+8)
+                  loads.append((p_vaddr, p_vaddr+p_filesz, p_offset))
+          def file_offset(vaddr):
+              for start, end, offset in loads:
+                  if start <= vaddr < end:
+                      return offset + vaddr - start
+              return None
+          rela_inside, rela_incoming = [], []
+          relr_inside, relr_incoming = [], []
+          for i in range(shnum):
+              off = shoff + i*shentsize
+              name_idx, stype = struct.unpack_from("<II", data, off)
+              addr, fileoff, size = struct.unpack_from("<QQQ", data, off+16)
+              entsize = struct.unpack_from("<Q", data, off+56)[0]
+              end_name = shstr.find(bytes([0]), name_idx)
+              name = shstr[name_idx:end_name].decode("utf-8","replace") if name_idx < len(shstr) else "?"
+              if stype == 4 and entsize >= 24 and fileoff+size <= len(data):
+                  for pos in range(fileoff, fileoff+size, entsize):
+                      r_offset, r_info, r_addend = struct.unpack_from("<QQq", data, pos)
+                      if lo <= r_offset < hi:
+                          rela_inside.append((r_offset, r_info & 0xffffffff, r_addend))
+                      if lo <= r_addend < hi:
+                          rela_incoming.append((r_offset, r_info & 0xffffffff, r_addend))
+              elif stype == 19 and entsize == 8 and fileoff+size <= len(data):
+                  base = 0
+                  for pos in range(fileoff, fileoff+size, 8):
+                      entry = struct.unpack_from("<Q", data, pos)[0]
+                      destinations = []
+                      if (entry & 1) == 0:
+                          destinations.append(entry)
+                          base = entry + 8
+                      else:
+                          bitmap = entry >> 1
+                          for bit in range(63):
+                              if (bitmap >> bit) & 1:
+                                  destinations.append(base + bit*8)
+                          base += 63*8
+                      for destination in destinations:
+                          loc = file_offset(destination)
+                          if loc is None or loc+8 > len(data):
+                              continue
+                          addend = struct.unpack_from("<Q", data, loc)[0]
+                          if lo <= destination < hi:
+                              relr_inside.append((destination, addend))
+                          if lo <= addend < hi:
+                              relr_incoming.append((destination, addend))
+          print(f"RELA relocation destinations inside candidate region: {len(rela_inside)}")
+          print(f"RELA addends pointing into candidate region: {len(rela_incoming)}")
+          print(f"RELR relocation destinations inside candidate region: {len(relr_inside)}")
+          print(f"RELR stored pointers pointing into candidate region: {len(relr_incoming)}")
+          for offset, typ, addend in rela_incoming:
+              print(f"RELA_INCOMING slot=0x{offset:x} type={typ} addend=0x{addend:x}")
+          for offset, addend in relr_incoming:
+              print(f"RELR_INCOMING slot=0x{offset:x} stored_value=0x{addend:x}")
+          print("LIMIT: these are static relocation-backed pointer values; they do not establish which code reads the slots, runtime use, object ownership, or render-thread identity.")
           PY
       - uses: actions/upload-artifact@v4
         with:
