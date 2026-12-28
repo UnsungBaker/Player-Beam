@@ -7,6 +7,7 @@ on:
       - prototype/player-boxes
     paths:
       - ".github/workflows/trace-renderlevel-page-memory-uses.yml"
+      - "docs/RENDERLEVEL_PAGE_MEMORY_USE_TRACE_2026-12-28.md"
   workflow_dispatch:
 
 permissions:
@@ -66,9 +67,8 @@ jobs:
           matches=[]
           decoded=0
           for name,base,fo,size in sections:
-              insns=list(md.disasm(data[fo:fo+size],base))
-              decoded+=len(insns)
-              for i,ins in enumerate(insns):
+              for ins in md.disasm(data[fo:fo+size],base):
+                  decoded+=1
                   if ins.mnemonic!="adrp" or len(ins.operands)<2 or ins.operands[1].type!=ARM64_OP_IMM:
                       continue
                   page=ins.operands[1].imm
@@ -76,16 +76,15 @@ jobs:
                       continue
                   root=ins.operands[0].reg
                   regs={root:page}
-                  for nxt in insns[i+1:i+17]:
+                  next_off=fo+(ins.address-base)+4
+                  for nxt in md.disasm(data[next_off:fo+size],ins.address+4,count=16):
                       if nxt.mnemonic==".word":
                           continue
-                      # Track ADD Xd, Xn, #imm derived from the ADRP register.
                       if nxt.mnemonic in ("add","adds") and len(nxt.operands)>=3 and nxt.operands[1].type==ARM64_OP_REG and nxt.operands[2].type==ARM64_OP_IMM:
                           src=nxt.operands[1].reg
                           dst=nxt.operands[0].reg
                           if src in regs:
                               regs[dst]=regs[src]+nxt.operands[2].imm
-                      # Look for memory accesses based on an ADRP/ADD-derived register.
                       for op in nxt.operands:
                           if op.type!=ARM64_OP_MEM:
                               continue
@@ -95,7 +94,6 @@ jobs:
                           address=regs[mem.base]+mem.disp
                           if target_lo<=address<target_hi:
                               matches.append((name,ins.address,page,nxt.address,nxt.mnemonic,nxt.op_str,address))
-                      # Conservatively forget a derived register if this instruction writes it.
                       try:
                           written,_=nxt.regs_access()
                       except Exception:
