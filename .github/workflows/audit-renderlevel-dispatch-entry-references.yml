@@ -150,7 +150,7 @@ jobs:
                   off=shoff+n*shentsize
                   name_idx,stype=struct.unpack_from('<II',data,off)
                   flags,addr,sec_off,sec_size=struct.unpack_from('<QQQQ',data,off+8)
-                  end=shstr.find(b'\\0',name_idx)
+                  end=shstr.find(b'\0',name_idx)
                   name=shstr[name_idx:end].decode('utf-8','replace') if name_idx < len(shstr) else '<bad-name>'
                   if sec_off <= pos < sec_off+sec_size:
                       print(f"  containing_section={name} type={stype} flags={flags:#x} vaddr={addr:#x} section_file_offset={sec_off:#x} section_size={sec_size:#x}")
