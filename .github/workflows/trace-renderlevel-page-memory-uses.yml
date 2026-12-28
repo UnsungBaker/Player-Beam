@@ -31,17 +31,16 @@ jobs:
             "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
           test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
             "fe42af0577971740c92ff18cd32978ef4287d824"
-      - name: Trace ADRP-derived memory accesses
+      - name: Scan raw AArch64 words and decode only candidate windows
         run: |
           set -euo pipefail
           python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/renderlevel-page-memory-uses.txt"
-          import re, struct, subprocess, sys
+          import struct, sys
           from capstone import Cs, CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN
           from capstone.arm64 import ARM64_OP_IMM, ARM64_OP_MEM, ARM64_OP_REG
 
-          path=sys.argv[1]
-          data=open(path,'rb').read()
-          if data[:4] != b'\x7fELF' or data[4] != 2 or data[5] != 1:
+          data=open(sys.argv[1],'rb').read()
+          if data[:4] != b'\\x7fELF' or data[4] != 2 or data[5] != 1:
               raise SystemExit("Expected ELF64 little-endian")
           shoff=struct.unpack_from('<Q',data,40)[0]
           shentsize,shnum,shstrndx=struct.unpack_from('<HHH',data,58)
@@ -52,61 +51,63 @@ jobs:
               off=shoff+i*shentsize
               name_idx,stype=struct.unpack_from('<II',data,off)
               flags,addr,fileoff,size=struct.unpack_from('<QQQQ',data,off+8)
-              if flags & 4 and stype != 8 and size and fileoff+size<=len(data):
-                  end=shstr.find(b'\0',name_idx)
+              if flags & 4 and stype != 8 and size>=4 and fileoff+size<=len(data):
+                  end=shstr.find(b'\\0',name_idx)
                   name=shstr[name_idx:end].decode('utf-8','replace') if name_idx<len(shstr) else '?'
                   sections.append((name,addr,fileoff,size))
-          md=Cs(CS_ARCH_ARM64,CS_MODE_LITTLE_ENDIAN)
-          md.detail=True
-          def skip_word(code,offset,size,user_data):
-              return 4 if size>=4 else 0
-          md.skipdata=True
-          md.skipdata_setup=(".word",skip_word,None)
           target_lo,target_hi=0x13acfe00,0x13ad0500
           target_pages={0x13acf000,0x13ad0000}
-          matches=[]
-          decoded=0
+          candidates=[]
+          scanned=0
           for name,base,fo,size in sections:
-              for ins in md.disasm(data[fo:fo+size],base):
-                  decoded+=1
-                  if ins.mnemonic!="adrp" or len(ins.operands)<2 or ins.operands[1].type!=ARM64_OP_IMM:
+              end=fo+(size&~3)
+              for off in range(fo,end,4):
+                  word=struct.unpack_from('<I',data,off)[0]
+                  scanned+=1
+                  if (word & 0x9f000000) != 0x90000000:
                       continue
-                  page=ins.operands[1].imm
-                  if page not in target_pages:
-                      continue
-                  root=ins.operands[0].reg
-                  regs={root:page}
-                  next_off=fo+(ins.address-base)+4
-                  for nxt in md.disasm(data[next_off:fo+size],ins.address+4,count=16):
-                      if nxt.mnemonic==".word":
-                          continue
-                      if nxt.mnemonic in ("add","adds") and len(nxt.operands)>=3 and nxt.operands[1].type==ARM64_OP_REG and nxt.operands[2].type==ARM64_OP_IMM:
-                          src=nxt.operands[1].reg
-                          dst=nxt.operands[0].reg
-                          if src in regs:
-                              regs[dst]=regs[src]+nxt.operands[2].imm
-                      for op in nxt.operands:
-                          if op.type!=ARM64_OP_MEM:
-                              continue
-                          mem=op.mem
-                          if mem.base not in regs:
-                              continue
-                          address=regs[mem.base]+mem.disp
+                  immlo=(word>>29)&3
+                  immhi=(word>>5)&0x7ffff
+                  imm=(immhi<<2)|immlo
+                  if imm & (1<<20):
+                      imm-=1<<21
+                  pc=base+(off-fo)
+                  page=(pc&~0xfff)+(imm<<12)
+                  if page in target_pages:
+                      candidates.append((name,pc,off,base,fo,size,page,word))
+          md=Cs(CS_ARCH_ARM64,CS_MODE_LITTLE_ENDIAN)
+          md.detail=True
+          matches=[]
+          for name,pc,off,base,fo,size,page,word in candidates:
+              reg=word&31
+              regs={reg:page}
+              start=off+4
+              stop=min(fo+size,start+16*4)
+              for ins in md.disasm(data[start:stop],pc+4):
+                  if ins.mnemonic in ('add','adds') and len(ins.operands)>=3 and ins.operands[1].type==ARM64_OP_REG and ins.operands[2].type==ARM64_OP_IMM:
+                      src=ins.operands[1].reg
+                      dst=ins.operands[0].reg
+                      if src in regs:
+                          regs[dst]=regs[src]+ins.operands[2].imm
+                  for op in ins.operands:
+                      if op.type==ARM64_OP_MEM and op.mem.base in regs:
+                          address=regs[op.mem.base]+op.mem.disp
                           if target_lo<=address<target_hi:
-                              matches.append((name,ins.address,page,nxt.address,nxt.mnemonic,nxt.op_str,address))
-                      try:
-                          written,_=nxt.regs_access()
-                      except Exception:
-                          written=[]
-                      for reg in written:
-                          if reg in regs and reg!=root:
-                              regs.pop(reg,None)
+                              matches.append((name,pc,ins.address,ins.mnemonic,ins.op_str,address))
+                  try:
+                      written,_=ins.regs_access()
+                  except Exception:
+                      written=[]
+                  for written_reg in written:
+                      if written_reg in regs and written_reg!=reg:
+                          regs.pop(written_reg,None)
           print("Exact target SHA-256 and Build ID verified.")
-          print(f"Executable instruction entries decoded: {decoded}")
+          print(f"Executable 32-bit words scanned: {scanned}")
+          print(f"ADRP candidates targeting pages {sorted(hex(x) for x in target_pages)}: {len(candidates)}")
           print(f"Candidate memory accesses into 0x{target_lo:x}..0x{target_hi:x}: {len(matches)}")
           for row in matches:
-              print(f"section={row[0]} ADRP=0x{row[1]:x} page={row[2]:#x} access=0x{row[3]:x} {row[4]} {row[5]} -> {row[6]:#x}")
-          print("LIMIT: static ADRP-derived accesses do not prove runtime execution, object type, ownership, or render-thread identity.")
+              print(f"section={row[0]} ADRP=0x{row[1]:x} access=0x{row[2]:x} {row[3]} {row[4]} -> {row[5]:#x}")
+          print("LIMIT: this is a bounded static ADRP+short-window scan; it does not resolve pointer chains, indirect dataflow, runtime execution, ownership, or render-thread identity.")
           PY
       - uses: actions/upload-artifact@v4
         with:
