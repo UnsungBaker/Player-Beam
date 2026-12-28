@@ -134,6 +134,33 @@ jobs:
           else:
               print("Wrapper address is not inside a scanned executable section.")
 
+          # Resolve the wrapper hit as an ELF RELA addend, not as a pointer
+          # physically stored at the matching file offset. Report the relocation
+          # destination and neighboring slots so the dispatch-table shape can be
+          # inspected without guessing from raw qwords.
+          print("\\n===== RELA entries targeting the wrapper and dispatch page =====")
+          for n in range(shnum):
+              off=shoff+n*shentsize
+              name_idx,stype=struct.unpack_from('<II',data,off)
+              flags,addr,sec_off,sec_size=struct.unpack_from('<QQQQ',data,off+8)
+              link,info=struct.unpack_from('<II',data,off+40)
+              align,entsize=struct.unpack_from('<QQ',data,off+48)
+              if stype != 4 or entsize < 24 or not entsize:
+                  continue
+              end=shstr.find(b'\\0',name_idx)
+              sec_name=shstr[name_idx:end].decode('utf-8','replace') if name_idx < len(shstr) else '<bad-name>'
+              print(f"RELA section {sec_name}: file_offset={sec_off:#x} size={sec_size:#x} entsize={entsize} link={link} info={info}")
+              entries=[]
+              for rel_off in range(sec_off,sec_off+sec_size-23,entsize):
+                  r_offset,r_info,r_addend=struct.unpack_from('<QQq',data,rel_off)
+                  r_type=r_info & 0xffffffff
+                  r_sym=r_info >> 32
+                  if r_addend == target_wrapper or 0x13ad0000 <= r_offset < 0x13ad0500:
+                      entries.append((rel_off,r_offset,r_info,r_addend,r_type,r_sym))
+              for rel_off,r_offset,r_info,r_addend,r_type,r_sym in entries:
+                  tag=' <== wrapper addend' if r_addend == target_wrapper else ''
+                  print(f"  file={rel_off:#x} destination={r_offset:#x} info={r_info:#x} type={r_type} symbol={r_sym} addend={r_addend:#x}{tag}")
+          
           needle=struct.pack("<Q",target_wrapper)
           pointer_hits=[]
           pos=0
