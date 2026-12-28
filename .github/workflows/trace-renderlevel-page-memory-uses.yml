@@ -36,6 +36,7 @@ jobs:
           set -euo pipefail
           python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/renderlevel-page-memory-uses.txt"
           import struct, sys
+          import numpy as np
           from capstone import Cs, CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN
           from capstone.arm64 import ARM64_OP_IMM, ARM64_OP_MEM, ARM64_OP_REG
 
@@ -61,11 +62,12 @@ jobs:
           scanned=0
           for name,base,fo,size in sections:
               end=fo+(size&~3)
-              for off in range(fo,end,4):
-                  word=struct.unpack_from('<I',data,off)[0]
-                  scanned+=1
-                  if (word & 0x9f000000) != 0x90000000:
-                      continue
+              words=np.frombuffer(data,dtype='<u4',count=(end-fo)//4,offset=fo)
+              scanned+=int(words.size)
+              idx=np.flatnonzero((words & np.uint32(0x9f000000)) == np.uint32(0x90000000))
+              for wi in idx.tolist():
+                  off=fo+wi*4
+                  word=int(words[wi])
                   immlo=(word>>29)&3
                   immhi=(word>>5)&0x7ffff
                   imm=(immhi<<2)|immlo
