@@ -126,15 +126,18 @@ jobs:
                   continue
               if not any(token.startswith("R_AARCH64_") for token in parts):
                   continue
+              kind = next((token for token in parts if token.startswith("R_AARCH64_")), None)
+              if kind is None:
+                  continue
               try:
                   offset = int(parts[0], 16)
                   addend = int(parts[-1], 16)
               except ValueError:
                   continue
               if lo <= offset < hi:
-                  inside.append((offset, parts[-2], addend))
+                  inside.append((offset, kind, addend))
               if lo <= addend < hi:
-                  incoming.append((offset, parts[-2], addend))
+                  incoming.append((offset, kind, addend))
           print(f"Dynamic relocation destinations inside candidate region: {len(inside)}")
           print(f"Dynamic relocations with addends pointing into candidate region: {len(incoming)}")
           for offset, kind, addend in incoming:
