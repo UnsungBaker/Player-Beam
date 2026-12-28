@@ -1,0 +1,106 @@
+name: Scan RenderLevel Literal References
+run-name: Find ADR and LDR-literal references into RenderLevel dispatch data
+
+on:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/scan-renderlevel-literal-references.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install NumPy
+        run: python3 -m pip install --user --break-system-packages numpy
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Scan ADR and LDR-literal instructions
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/renderlevel-literal-references.txt"
+          import struct, sys
+          import numpy as np
+
+          data = open(sys.argv[1], "rb").read()
+          if data[:4] != bytes([0x7f,0x45,0x4c,0x46]) or data[4] != 2 or data[5] != 1:
+              raise SystemExit("Expected ELF64 little-endian")
+          shoff = struct.unpack_from("<Q", data, 40)[0]
+          shentsize, shnum, shstrndx = struct.unpack_from("<HHH", data, 58)
+          shstr_off, shstr_size = struct.unpack_from("<QQ", data, shoff + shstrndx*shentsize + 24)
+          shstr = data[shstr_off:shstr_off+shstr_size]
+          sections = []
+          for i in range(shnum):
+              off = shoff + i*shentsize
+              name_idx, stype = struct.unpack_from("<II", data, off)
+              flags, addr, fileoff, size = struct.unpack_from("<QQQQ", data, off+8)
+              if flags & 4 and stype != 8 and size >= 4 and fileoff+size <= len(data):
+                  end = shstr.find(bytes([0]), name_idx)
+                  name = shstr[name_idx:end].decode("utf-8","replace") if name_idx < len(shstr) else "?"
+                  sections.append((name, addr, fileoff, size))
+
+          lo, hi = 0x13acfe00, 0x13ad0500
+          adr_hits, ldr_literal_hits = [], []
+          scanned = 0
+
+          def sign_extend(value, bits):
+              sign = 1 << (bits-1)
+              return (value ^ sign) - sign
+
+          for name, base, fileoff, size in sections:
+              count = size // 4
+              words = np.frombuffer(data, dtype="<u4", count=count, offset=fileoff)
+              scanned += count
+              # ADR (not ADRP): op=0b10000, bit31=0 and bit28=0.
+              adr_idx = np.flatnonzero((words & np.uint32(0x9f000000)) == np.uint32(0x10000000))
+              for wi in adr_idx.tolist():
+                  w = int(words[wi])
+                  immlo = (w >> 29) & 3
+                  immhi = (w >> 5) & 0x7ffff
+                  target = base + wi*4 + sign_extend((immhi << 2) | immlo, 21)
+                  if lo <= target < hi:
+                      adr_hits.append((name, base+wi*4, target, w & 31))
+
+              # LDR literal family. Keep integer loads (opc 01/10); exclude PRFM and SIMD.
+              ldr_idx = np.flatnonzero((words & np.uint32(0x3b000000)) == np.uint32(0x18000000))
+              for wi in ldr_idx.tolist():
+                  w = int(words[wi])
+                  opc = (w >> 30) & 3
+                  if opc not in (1, 2):
+                      continue
+                  imm19 = (w >> 5) & 0x7ffff
+                  target = base + wi*4 + (sign_extend(imm19, 19) << 2)
+                  if lo <= target < hi:
+                      ldr_literal_hits.append((name, base+wi*4, target, opc, w & 31))
+
+          print("Exact target SHA-256 and Build ID verified.")
+          print(f"Executable 32-bit words scanned: {scanned}")
+          print(f"ADR instructions directly targeting 0x{lo:x}..0x{hi:x}: {len(adr_hits)}")
+          for row in adr_hits:
+              print(f"ADR section={row[0]} pc=0x{row[1]:x} target=0x{row[2]:x} rd=x{row[3]}")
+          print(f"LDR-literal integer loads targeting 0x{lo:x}..0x{hi:x}: {len(ldr_literal_hits)}")
+          for row in ldr_literal_hits:
+              print(f"LDR_LITERAL section={row[0]} pc=0x{row[1]:x} target=0x{row[2]:x} opc={row[3]} rt={row[4]}")
+          print("LIMIT: this detects only direct ADR and integer LDR-literal references. It does not resolve GOT, pointer chains, register dataflow, runtime-generated addresses, ownership, or thread identity.")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renderlevel-literal-references
+          path: ${{ runner.temp }}/renderlevel-literal-references.txt
+          if-no-files-found: error
+          retention-days: 14
