@@ -146,6 +146,22 @@ jobs:
           print(f"\\n===== Exact 64-bit file occurrences of 0x{target_wrapper:08x}: {len(pointer_hits)} =====")
           for pos in pointer_hits[:100]:
               print(f"file_offset=0x{pos:x}")
+              for n in range(shnum):
+                  off=shoff+n*shentsize
+                  name_idx,stype=struct.unpack_from('<II',data,off)
+                  flags,addr,sec_off,sec_size=struct.unpack_from('<QQQQ',data,off+8)
+                  end=shstr.find(b'\\0',name_idx)
+                  name=shstr[name_idx:end].decode('utf-8','replace') if name_idx < len(shstr) else '<bad-name>'
+                  if sec_off <= pos < sec_off+sec_size:
+                      print(f"  containing_section={name} type={stype} flags={flags:#x} vaddr={addr:#x} section_file_offset={sec_off:#x} section_size={sec_size:#x}")
+                      print(f"  pointer_storage_vaddr={addr+(pos-sec_off):#x}")
+                      break
+              lo=max(0,pos-0x40)
+              hi=min(len(data),pos+0x48)
+              print(f"  surrounding_bytes[{lo:#x}:{hi:#x}]={data[lo:hi].hex()}")
+              qlo=pos-(pos%8)
+              qhi=min(len(data),qlo+0x50)
+              print("  surrounding_qwords=" + " ".join(f"{qlo+i:#x}:{struct.unpack_from('<Q',data,qlo+i)[0]:#018x}" for i in range(0,qhi-qlo,8)))
 
           print("\\n===== Instructions explicitly mentioning wrapper address 0x092acc8c =====")
           for name,address,mnemonic,op_str in wrapper_mentions:
