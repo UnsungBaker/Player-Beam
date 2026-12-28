@@ -80,7 +80,11 @@ jobs:
           valid_instructions=0
           skipped_words=0
           wrapper_mentions=[]
+          expected_entries=0
           for name,vaddr,offset,size in sections:
+              if size % 4:
+                  raise SystemExit(f"Executable section {name} is not 4-byte aligned")
+              expected_entries += size // 4
               code=data[offset:offset+size]
               # Stream instructions: materializing tens of millions of Capstone
               # objects at once can exhaust runner memory.
@@ -96,12 +100,15 @@ jobs:
                       operands=item.op_str.replace(" ","").lower()
                       if operands.endswith(f",#{hex(target_page)}") or operands.endswith(f",#{target_page:#x}"):
                           found.append((name,item.address,item.mnemonic,item.op_str))
+          print(f"Expected 4-byte entries across executable sections: {expected_entries}")
           print(f"Decoded AArch64 entries including skipped data words: {decoded}")
           print(f"Valid decoded instructions: {valid_instructions}")
           print(f"Skipped 4-byte data/invalid words: {skipped_words}")
           print(f"ADRP references to page 0x{target_page:x}: {len(found)}")
-          if decoded < 50000000 or valid_instructions < 1000000:
-              raise SystemExit(f"Refusing to treat scan as valid: entries={decoded}, valid={valid_instructions}; expected a full executable image scan.")
+          if decoded != expected_entries:
+              raise SystemExit(f"Incomplete executable-section scan: decoded={decoded}, expected={expected_entries}")
+          if valid_instructions < 1000000:
+              raise SystemExit(f"Refusing to treat scan as valid: only {valid_instructions} valid AArch64 instructions were decoded.")
           for name,address,mnemonic,op_str in found:
               print(f"\\n===== ADRP ref at 0x{address:x}: {mnemonic} {op_str} [{name}] =====")
               section=next((s for s in sections if s[0]==name and s[1] <= address < s[1]+s[3]),None)
