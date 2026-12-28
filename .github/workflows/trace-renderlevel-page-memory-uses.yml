@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install Capstone
-        run: python3 -m pip install --user --break-system-packages capstone
+        run: python3 -m pip install --user --break-system-packages capstone numpy
       - name: Download and verify exact target ELF
         run: |
           set -euo pipefail
@@ -41,7 +41,7 @@ jobs:
           from capstone.arm64 import ARM64_OP_IMM, ARM64_OP_MEM, ARM64_OP_REG
 
           data=open(sys.argv[1],'rb').read()
-          if data[:4] != b'\\x7fELF' or data[4] != 2 or data[5] != 1:
+          if data[:4] != bytes([0x7f,0x45,0x4c,0x46]) or data[4] != 2 or data[5] != 1:
               raise SystemExit("Expected ELF64 little-endian")
           shoff=struct.unpack_from('<Q',data,40)[0]
           shentsize,shnum,shstrndx=struct.unpack_from('<HHH',data,58)
@@ -53,7 +53,7 @@ jobs:
               name_idx,stype=struct.unpack_from('<II',data,off)
               flags,addr,fileoff,size=struct.unpack_from('<QQQQ',data,off+8)
               if flags & 4 and stype != 8 and size>=4 and fileoff+size<=len(data):
-                  end=shstr.find(b'\\0',name_idx)
+                  end=shstr.find(bytes([0]),name_idx)
                   name=shstr[name_idx:end].decode('utf-8','replace') if name_idx<len(shstr) else '?'
                   sections.append((name,addr,fileoff,size))
           target_lo,target_hi=0x13acfe00,0x13ad0500
