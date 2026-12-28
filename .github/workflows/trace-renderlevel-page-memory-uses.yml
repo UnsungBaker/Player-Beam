@@ -40,7 +40,7 @@ jobs:
 
           path=sys.argv[1]
           data=open(path,'rb').read()
-          if data[:4] != b'\\x7fELF' or data[4] != 2 or data[5] != 1:
+          if data[:4] != b'\x7fELF' or data[4] != 2 or data[5] != 1:
               raise SystemExit("Expected ELF64 little-endian")
           shoff=struct.unpack_from('<Q',data,40)[0]
           shentsize,shnum,shstrndx=struct.unpack_from('<HHH',data,58)
@@ -52,7 +52,7 @@ jobs:
               name_idx,stype=struct.unpack_from('<II',data,off)
               flags,addr,fileoff,size=struct.unpack_from('<QQQQ',data,off+8)
               if flags & 4 and stype != 8 and size and fileoff+size<=len(data):
-                  end=shstr.find(b'\\0',name_idx)
+                  end=shstr.find(b'\0',name_idx)
                   name=shstr[name_idx:end].decode('utf-8','replace') if name_idx<len(shstr) else '?'
                   sections.append((name,addr,fileoff,size))
           md=Cs(CS_ARCH_ARM64,CS_MODE_LITTLE_ENDIAN)
