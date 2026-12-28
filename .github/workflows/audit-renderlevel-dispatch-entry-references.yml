@@ -147,7 +147,7 @@ jobs:
               align,entsize=struct.unpack_from('<QQ',data,off+48)
               if stype != 4 or entsize < 24 or not entsize:
                   continue
-              end=shstr.find(b'\\0',name_idx)
+              end=shstr.find(b'\0',name_idx)
               sec_name=shstr[name_idx:end].decode('utf-8','replace') if name_idx < len(shstr) else '<bad-name>'
               print(f"RELA section {sec_name}: file_offset={sec_off:#x} size={sec_size:#x} entsize={entsize} link={link} info={info}")
               entries=[]
