@@ -111,6 +111,36 @@ jobs:
               print(f"section={row[0]} ADRP=0x{row[1]:x} access=0x{row[2]:x} {row[3]} {row[4]} -> {row[5]:#x}")
           print("LIMIT: this is a bounded static ADRP+short-window scan; it does not resolve pointer chains, indirect dataflow, runtime execution, ownership, or render-thread identity.")
           PY
+      - name: Find dynamic relocations that point into the candidate region
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee -a "$RUNNER_TEMP/renderlevel-page-memory-uses.txt"
+          import re, subprocess, sys
+          lo, hi = 0x13acfe00, 0x13ad0500
+          output = subprocess.check_output(["readelf", "-rW", sys.argv[1]], text=True, errors="replace")
+          incoming = []
+          inside = []
+          for line in output.splitlines():
+              parts = line.split()
+              if len(parts) < 5 or not re.fullmatch(r"[0-9a-fA-F]+", parts[0]):
+                  continue
+              if not any(token.startswith("R_AARCH64_") for token in parts):
+                  continue
+              try:
+                  offset = int(parts[0], 16)
+                  addend = int(parts[-1], 16)
+              except ValueError:
+                  continue
+              if lo <= offset < hi:
+                  inside.append((offset, parts[-2], addend))
+              if lo <= addend < hi:
+                  incoming.append((offset, parts[-2], addend))
+          print(f"Dynamic relocation destinations inside candidate region: {len(inside)}")
+          print(f"Dynamic relocations with addends pointing into candidate region: {len(incoming)}")
+          for offset, kind, addend in incoming:
+              print(f"INCOMING relocation_slot=0x{offset:x} type={kind} addend=0x{addend:x}")
+          print("LIMIT: relocation addends identify static pointer values only; they do not establish which code reads the slots or when.")
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: renderlevel-page-memory-uses
