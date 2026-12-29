@@ -126,3 +126,44 @@ lifetime behavior; those remain open.
    the external implementation is corroboration, not a runtime thread proof.
 4. Keep `lineThickness` unimplemented until a validated line/material path
    is available.
+
+
+## Exact-build TessellatorBegin caller found — 2026-12-28 (continued)
+
+The 1.26.71.1 reference profile includes a verified call-site fingerprint at
+RVA `0x8d431b4` and its audit script asserts that the branch at
+`0x8d431c8` targets the exact `TessellatorBegin` entry at `0xa1ed7d0`.
+Decoding the supplied instruction bytes immediately before that branch gives:
+
+- `ldr x26, [x25, #0xb0]`
+- `mov x0, x26`
+- `mov w2, #5`
+- `mov w3, #2`
+- `mov w4, wzr`
+- `bl 0xa1ed7d0`
+
+This is direct exact-build evidence that one native caller obtains the
+Tessellator from context offset `0xb0` and passes arguments in x0, x2, x3,
+and x4 as shown. It does not establish x1's value, the semantic meaning of
+mode `5`, or the correct mode for Player Beam's line segments. The external
+renderer also uses mode `1` for quads; Player Beam's mode `4` is still
+unverified. Do not change it based only on these examples.
+
+## Read-only call-site audit automation
+
+Added a research-only AArch64 scanner and GitHub Actions workflow:
+
+- `scripts/audit_render_abi_26711.py`
+- `.github/workflows/renderer-abi-audit.yml`
+
+The workflow downloads the exact `binary-test3/libminecraftpe.so`, checks
+its SHA-256 and GNU Build ID, scans executable segments for direct `BL`
+references to the five candidate renderer functions, and stores bounded
+Capstone disassembly windows around each caller and function entry as an
+artifact. It does not install hooks or modify runtime code.
+
+The workflow has been committed, but no run result is available yet. The
+GitHub connector did not report a workflow run for the workflow-file commit;
+the workflow may need to be started from the repository's Actions page.
+Even a successful static report will not prove indirect calls, EGL surface
+ownership, runtime thread identity, or live object lifetime.
