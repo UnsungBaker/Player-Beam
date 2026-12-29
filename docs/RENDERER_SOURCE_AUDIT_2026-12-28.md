@@ -167,3 +167,25 @@ GitHub connector did not report a workflow run for the workflow-file commit;
 the workflow may need to be started from the repository's Actions page.
 Even a successful static report will not prove indirect calls, EGL surface
 ownership, runtime thread identity, or live object lifetime.
+
+
+## Workflow run #1 — target checksum pin corrected
+
+The first run of the new audit workflow was
+[run 52432361434](https://github.com/UnsungBaker/Player-Beam/actions/runs/52432361434).
+The binary download succeeded and reported:
+
+- File size: `340430632` bytes
+- Actual SHA-256: `7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329`
+- GNU Build ID: `fe42af0577971740c92ff18cd32978ef4287d824`
+
+The Build ID and downloaded SHA match the public 1.26.71.1 reference profile.
+The scan stopped because the newly added script was initially pinned to a
+stale SHA from earlier notes. The script's expected checksum has now been
+corrected to the SHA actually returned by the current `binary-test3` asset
+in commit `682387b8ea4c77d3351e4d945137e4e72a9e8168`.
+
+Run #1 produced no disassembly artifact because identity validation correctly
+failed closed before scanning. The corrected script has not yet produced a
+new report; no RenderMesh or Tessellator call-site conclusion is drawn from
+that failed run.
