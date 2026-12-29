@@ -113,3 +113,4 @@ jobs:
           path: ${{ runner.temp }}/render-thread-start-routines.txt
           if-no-files-found: error
           retention-days: 14
+# Re-run exact-build thread-start audit after the RenderMesh ownership review (2026-12-29).
