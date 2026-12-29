@@ -1,0 +1,91 @@
+name: Audit RenderLevel table relocation users
+run-name: Find objects and code that reference the RenderLevel table
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/audit-renderlevel-table-relocation-users.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install analysis tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm
+          python3 -m pip install --disable-pip-version-check capstone
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Trace relocation references to the function table
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/renderlevel-table-relocation-users.txt"
+          import re, struct, subprocess, sys
+          binary=sys.argv[1]
+          def run(args):
+              return subprocess.run(args,check=True,text=True,stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL).stdout
+          data=open(binary,"rb").read()
+          if data[:7] != b"\x7fELF\x02\x01\x01": raise SystemExit("Unexpected ELF")
+          shoff=struct.unpack_from("<Q",data,40)[0]
+          es,sc,si=struct.unpack_from("<HHH",data,58)
+          no,ns=struct.unpack_from("<QQ",data,shoff+si*es+24)
+          names=data[no:no+ns]
+          sections=[]
+          for i in range(sc):
+              p=shoff+i*es
+              ni,typ=struct.unpack_from("<II",data,p)
+              flags,addr,fo,sz=struct.unpack_from("<QQQQ",data,p+8)
+              if not sz or typ==8 or fo+sz>len(data): continue
+              e=names.find(b"\0",ni)
+              name=names[ni:e].decode("utf-8","replace") if ni<len(names) else "?"
+              sections.append((name,addr,fo,sz))
+          def section_at(a): return next((s for s in sections if s[1]<=a<s[1]+s[3]),None)
+          lo,hi=0x13ad0000,0x13ad0400
+          rel=run(["readelf","-rW",binary])
+          rows=[]
+          for line in rel.splitlines():
+              m=re.match(r"\s*([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+(R_AARCH64_\w+)\s+(.+?)\s*$",line)
+              if not m: continue
+              off=int(m.group(1),16); typ=m.group(3); tail=m.group(4).split()
+              try: add=int(tail[-1],16)
+              except (ValueError,IndexError): continue
+              if lo<=add<hi:
+                  rows.append((off,typ,add,line.strip()))
+          print("Exact target ELF SHA-256 and Build ID verified.")
+          print(f"## Relocations whose addend points into table range 0x{lo:x}..0x{hi:x}: {len(rows)}")
+          for off,typ,add,line in rows:
+              s=section_at(off)
+              print(f"storage=0x{off:x} type={typ} target=0x{add:x} target_offset=+0x{add-lo:x} storage_section={s[0] if s else 'unmapped'}")
+              print("  "+line)
+          print("\n## Relocations around the two function-pointer slots")
+          for line in rel.splitlines():
+              m=re.match(r"\s*([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+(R_AARCH64_\w+)\s+(.+?)\s*$",line)
+              if not m: continue
+              off=int(m.group(1),16)
+              if 0x13acff00<=off<0x13ad0400: print("  "+line.strip())
+          print("\nLimit: relocation addends identify static pointer relationships, not the owning C++ class or runtime caller. Constructor/vtable provenance still needs to be traced.")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renderlevel-table-relocation-users
+          path: ${{ runner.temp }}/renderlevel-table-relocation-users.txt
+          if-no-files-found: error
+          retention-days: 14
