@@ -601,3 +601,62 @@ it or identify a render thread.
 - `lineThickness`: **not implemented**.
 - Minecraft 1.26.71.1 runtime test: **not performed**. Runtime drawing
   remains disabled.
+
+
+## RenderLevel relocation-neighborhood and wrapper-disassembly follow-up — 2026-12-29
+
+Two more read-only exact-build audits completed:
+
+- [Relocation-neighborhood audit](https://github.com/UnsungBaker/Player-Beam/actions/runs/52532659309), artifact `18147699833`.
+- [Wrapper indirect-call audit](https://github.com/UnsungBaker/Player-Beam/actions/runs/52532742107), artifact `18147923815`.
+
+Both verified the pinned SHA-256 and GNU Build ID before disassembly.
+
+### Relocation cluster clarification
+
+The neighborhood audit reports 189 `R_AARCH64_RELATIVE` entries in the requested range; the earlier broader relocation report counted 190 total entries because it also included one `R_AARCH64_ABS64` entry. This is a large pointer-rich region, not proof that every entry belongs to one vtable.
+
+The two important relative relocations remain:
+
+- `0x13ad0080 -> 0x092acc8c`
+- `0x13ad02e0 -> 0x092acfac`
+
+Other nearby entries include `0x13ad02d8 -> 0x092ab22c`. Their adjacency is compatible with a method-pointer region, but does not identify the table boundary, address point, object class, or runtime reader.
+
+### Correction to the previous bounded register-dataflow interpretation
+
+The earlier bounded scan reported two memory accesses resolving to page `0x13ad0000`. Manual disassembly of those FDEs shows that the relevant ADRP/ADD sequences materialize other addresses in the same page:
+
+- `0x92c8b9c` materializes `0x13ad0cd8` and stores it into an object field.
+- `0x92ec3e8` materializes `0x13ad07a8` and stores it into an object field.
+
+Those are not references to the specific RenderLevel relocation slots at `0x13ad0080` or `0x13ad02e0`. The bounded scanner's two reported effective memory accesses therefore cannot be used as evidence that either RenderLevel slot is read. Treat them as page-level false positives for this ownership question.
+
+### What the wrapper disassembly adds
+
+The function ranges are confirmed by FDEs:
+
+- `0x092acc8c..0x092acfa8`
+- `0x092acfac..0x092ad68c`
+- RenderLevel candidate: `0x0ad69980..0x0ad6a294`
+
+The first function uses a pointer from `x21 + 0x180` as a polymorphic receiver and dispatches through several vtable offsets, including `+0x478`, `+0x70`, `+0x1b8`, `+0x510`, and `+0xa0`. It also calls the accessor at `0x0ad6984c`, then dispatches through `+0xc8` on the returned object. It directly calls `0x092acfac` at `0x092ace70`.
+
+The second function similarly uses the receiver at `x20 + 0x180`, with multiple virtual dispatches. It calls the RenderLevel candidate at `0x0ad69980` from two callsites, `0x092ad0d8` and `0x092ad168`, preparing x0/x1/x2 from x22/x19/x24. At the first call path, x22 was returned by a virtual call on the `x20 + 0x180` receiver.
+
+This is useful object/register provenance for the immediate caller chain. It does not identify the receiver's C++ class or prove the OS thread, EGL context, main world surface, or exact frame phase. The nearby disassembler symbol label `_ZdlPvSt11align_val_t` is merely the closest displayed symbol label for these addresses; it is not proof that these FDEs are the global aligned-delete implementation.
+
+### Current conclusion
+
+- RenderLevel has a real, structured caller path with repeated virtual dispatch on an object at offset `+0x180`.
+- The relocation slots prove static pointers to the wrapper and its immediate caller.
+- The exact code/object path that loads those slots remains unresolved.
+- The bounded ADRP page scan did not resolve the owner; its two candidate loads are not valid slot xrefs.
+
+### Checklist
+
+- Render thread: **unconfirmed**.
+- Safe drawing point: **not approved**; RenderLevel remains a candidate, but receiver identity, surface, frame phase, and callback lifetime are open.
+- Tessellator / RenderMesh: **partially validated**; the Tessellator mode-4 / 24-vertex substep remains complete, while the full RenderMesh payload and material-owner provenance remain open.
+- `lineThickness`: **not implemented**.
+- Minecraft 1.26.71.1 runtime test: **not performed**. Runtime drawing remains disabled.
