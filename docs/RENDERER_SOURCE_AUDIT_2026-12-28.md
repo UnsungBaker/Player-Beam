@@ -338,3 +338,42 @@ compared.
 - Run #5: scanner succeeded and produced the extended caller context.
 - Run #6: currently running with added targets at 0xad8fe34, 0x11747590,
   and 0x11747700. Its output is still pending.
+
+
+### RenderMesh helper chain — run #6
+
+The exact-build [run #6](https://github.com/UnsungBaker/Player-Beam/actions/runs/52503428211)
+completed successfully. It found:
+
+- 0 direct BL callers for the function at 0xad8fe34;
+- 17 direct BL callers for the submit helper at 0x11747590;
+- 7 direct BL callers for the dispatch helper at 0x11747700.
+
+The RenderMesh callee at 0xad31764 preserves its original third argument
+and forwards it as x2 to 0x11747590, while forwarding the original fourth
+argument as x5. The submit helper preserves x2 and forwards x5 as x6 to
+0x11747700. At the dispatch-helper entry, x20 is assigned from x2, then
+the code loads the first pointer-sized field from [x20] and accesses
+[x8 + 0x40] through that pointer.
+
+This makes the third argument's representation more consistent with an
+address of a pointer-owning object (for example, the shared_ptr object used
+by the independent reference), rather than a direct material pointer.
+Combined with the native caller passing x19+0x1090, this substantially
+supports Player Beam's choice to pass the address of the +0x1090 field.
+However, the C++ type is not proven by this disassembly alone.
+
+The function at 0xad8fe34 has no direct BL callers in the executable scan,
+so its first argument's identity is still unresolved. It reads fields at
++0x628 and +0x630 and uses +0x1090 as the third RenderMesh argument. The
+RenderLevel entry independently loads rendererPlayer from levelRenderer
++0x440 and reads camera coordinates at rendererPlayer offsets +0x61c
+through +0x630. This is strong structural corroboration that the object
+used by the 0xad8fe34 path may be rendererPlayer, but without its indirect
+dispatch/vtable reference this remains a hypothesis, not a completed proof.
+
+### Updated follow-up
+
+Run #7 expands the entry windows for RenderMesh and both helpers to inspect
+how the fourth argument is consumed. It also retains the caller-base
+function as a scan target. Run #7 is in progress; no result is claimed yet.
