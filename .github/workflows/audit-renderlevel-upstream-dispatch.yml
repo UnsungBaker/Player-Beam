@@ -1,0 +1,130 @@
+name: Audit RenderLevel upstream dispatch
+run-name: Trace callers above the RenderLevel wrapper
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/audit-renderlevel-upstream-dispatch.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install analysis tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm
+          python3 -m pip install --disable-pip-version-check capstone
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Trace upstream callers and graphics API references
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/renderlevel-upstream-dispatch.txt"
+          import re, struct, subprocess, sys
+          from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
+          binary=sys.argv[1]
+          def run(args):
+              return subprocess.run(args,check=True,text=True,stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL).stdout
+          data=open(binary,"rb").read()
+          if data[:7] != b"\x7fELF\x02\x01\x01":
+              raise SystemExit("Unexpected ELF")
+          frames=[]
+          for line in run(["readelf","--debug-dump=frames",binary]).splitlines():
+              m=re.search(r"FDE .*?pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)",line)
+              if m: frames.append((int(m.group(1),16),int(m.group(2),16),line.strip()))
+          def fde(addr):
+              matches=[x for x in frames if x[0]<=addr<x[1]]
+              return min(matches,key=lambda x:x[1]-x[0]) if matches else None
+          phoff=struct.unpack_from("<Q",data,32)[0]
+          phentsize,phnum=struct.unpack_from("<HH",data,54)
+          segs=[]
+          for i in range(phnum):
+              off=phoff+i*phentsize
+              typ,flags=struct.unpack_from("<II",data,off)
+              if typ==1 and flags&1:
+                  po,pv,_,fs=struct.unpack_from("<QQQQ",data,off+8)
+                  segs.append((pv,pv+fs,po))
+          def sx(v,bits):
+              sign=1<<(bits-1)
+              return (v^sign)-sign
+          by_target={}
+          for base,end,off in segs:
+              for pos in range(off,off+(end-base)-3,4):
+                  ins=struct.unpack_from("<I",data,pos)[0]
+                  if ins&0xfc000000==0x94000000:
+                      pc=base+(pos-off)
+                      dest=pc+(sx(ins&0x03ffffff,26)<<2)
+                      by_target.setdefault(dest,[]).append(pc)
+          md=Cs(CS_ARCH_ARM64,CS_MODE_ARM)
+          def dump(addr,focus=None):
+              owner=fde(addr)
+              if not owner:
+                  print(f"    no FDE for 0x{addr:x}")
+                  return
+              lo,hi,_=owner
+              if hi-lo>0x5000:
+                  lo=max(lo,(focus or addr)-0x180)
+                  hi=min(hi,(focus or addr)+0x280)
+              seg=next((s for s in segs if s[0]<=lo and hi<=s[1]),None)
+              if not seg:
+                  print("    no executable segment for FDE")
+                  return
+              base,end,off=seg
+              raw=data[off+(lo-base):off+(hi-base)]
+              for ins in md.disasm(raw,lo):
+                  mark=" <==" if focus==ins.address else ""
+                  print(f"    {ins.address:#x}: {ins.mnemonic} {ins.op_str}{mark}")
+          targets=[0x092acc8c,0x092acfac]
+          print("Exact target ELF SHA-256 and Build ID verified.")
+          for target in targets:
+              sites=by_target.get(target,[])
+              print(f"\n## Direct callers of 0x{target:x}: {len(sites)}")
+              seen=set()
+              for site in sites:
+                  owner=fde(site)
+                  print(f"  callsite=0x{site:x}; caller FDE={owner[2] if owner else 'unresolved'}")
+                  if not owner: continue
+                  key=(owner[0],owner[1])
+                  if key in seen: continue
+                  seen.add(key)
+                  print(f"  caller function candidate 0x{owner[0]:x}..0x{owner[1]:x}")
+                  dump(site,site)
+                  upstream=by_target.get(owner[0],[])
+                  print(f"  direct callers of caller entry 0x{owner[0]:x}: {len(upstream)}")
+                  for upsite in upstream:
+                      upowner=fde(upsite)
+                      print(f"    upstream callsite=0x{upsite:x}; FDE={upowner[2] if upowner else 'unresolved'}")
+                      if upowner:
+                          print(f"    upstream function candidate 0x{upowner[0]:x}..0x{upowner[1]:x}")
+                          dump(upsite,upsite)
+          print("\n## Relevant imported graphics/thread API symbols")
+          dyn=run(["readelf","--dyn-syms","--wide",binary])
+          pat=re.compile(r"egl|gl[A-Z]|pthread|AChoreographer|ANativeWindow|RenderThread|swappy",re.I)
+          for line in dyn.splitlines():
+              if pat.search(line): print("  "+line.strip())
+          print("\nLimit: direct branches, FDE ranges, TLS accesses, and imported symbols do not prove runtime thread identity or EGL surface ownership.")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renderlevel-upstream-dispatch
+          path: ${{ runner.temp }}/renderlevel-upstream-dispatch.txt
+          if-no-files-found: error
+          retention-days: 14
