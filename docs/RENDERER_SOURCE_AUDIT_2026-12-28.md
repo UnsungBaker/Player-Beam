@@ -305,3 +305,36 @@ from actor+0x238. No exact-build caller/layout evidence currently proves
 that +0x238 is an AABB component pointer or that the pointed memory begins
 with two Vec3 values. Keep player-box drawing disabled until that slot and
 the bounds structure are independently validated.
+
+
+### Extended RenderMesh caller window — run #5
+
+The follow-up [run #5](https://github.com/UnsungBaker/Player-Beam/actions/runs/52503249900)
+completed successfully and emitted the expanded context around 0xad904f0.
+The earlier run #4 did not contain this context because the scanner's
+extended-window block was outside the caller loop; that scope error was
+corrected before run #5.
+
+The expanded disassembly shows a function beginning at 0xad8fe34 with
+x19 = x0, x22 = x1, x24 = x2, x21 = x3, and x23 = x4. The RenderMesh
+call later uses x2 = x19 + 0x1090 and x3 = x29 - 0x50. The function also
+reads fields at x19 + 0x628 and x19 + 0x630, and obtains a Tessellator
+from a context derived from its second argument at offset +0xb0.
+
+This is stronger evidence that +0x1090 is a material-bearing field on
+the first argument object of this native rendering function. However,
+the first argument's identity is not yet established as the exact
+rendererPlayer object used by Player Beam. The stack-local object passed
+as x3 also needs its complete size and layout established. Run #6 adds
+the containing function and its two downstream RenderMesh helpers as
+additional scan targets so their direct callers and entry code can be
+compared.
+
+### Follow-up audit status
+
+- Run #4: scanner succeeded but its extended-window field was absent due
+  to the loop-scope bug described above; do not use it for base-register
+  provenance.
+- Run #5: scanner succeeded and produced the extended caller context.
+- Run #6: currently running with added targets at 0xad8fe34, 0x11747590,
+  and 0x11747700. Its output is still pending.
