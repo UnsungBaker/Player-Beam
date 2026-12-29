@@ -88,22 +88,33 @@ jobs:
           md=Cs(CS_ARCH_ARM64,CS_MODE_LITTLE_ENDIAN)
           execs=[s for s in sections if s['flags']&4 and s['type']!=8 and s['size']]
           print(f"\nExecutable sections scanned: {len(execs)}")
+          from collections import deque
           for s in execs:
               code=data[s['off']:s['off']+s['size']]
-              # Print ADRP/ADD pairs whose computed page/address equals a function-pointer slot.
-              ins=list(md.disasm(code,s['addr']))
-              for i,x in enumerate(ins):
-                  if x.mnemonic!='adrp': continue
-                  try: reg,page=x.op_str.split(',')
-                  except ValueError: continue
-                  reg=reg.strip(); page=int(page.strip().lstrip('#'),0)
-                  for y in ins[i+1:i+5]:
-                      if y.mnemonic=='add' and y.op_str.startswith(reg+', '+reg+','):
-                          imm=int(y.op_str.rsplit('#',1)[1],0)
-                          val=page+imm
-                          if val in destinations:
-                              print(f"CODE_REF section={s['name']} ADRP 0x{x.address:x} {x.op_str}; ADD 0x{y.address:x} {y.op_str}; slot=0x{val:x}")
-                          break
+              # Stream disassembly with a four-instruction lookahead; never
+              # materialize the entire Minecraft .text section in memory.
+              it=iter(md.disasm(code,s['addr']))
+              window=deque()
+              for _ in range(5):
+                  try: window.append(next(it))
+                  except StopIteration: break
+              while window:
+                  x=window[0]
+                  if x.mnemonic=='adrp':
+                      try: reg,page=x.op_str.split(',')
+                      except ValueError: reg=''; page='0'
+                      if reg:
+                          reg=reg.strip(); page=int(page.strip().lstrip('#'),0)
+                          for y in list(window)[1:5]:
+                              if y.mnemonic=='add' and y.op_str.startswith(reg+', '+reg+','):
+                                  imm=int(y.op_str.rsplit('#',1)[1],0)
+                                  val=page+imm
+                                  if val in destinations:
+                                      print(f"CODE_REF section={s['name']} ADRP 0x{x.address:x} {x.op_str}; ADD 0x{y.address:x} {y.op_str}; slot=0x{val:x}")
+                                  break
+                  window.popleft()
+                  try: window.append(next(it))
+                  except StopIteration: pass
           print("\nLimit: relocation and address-reference matches are static evidence only; they do not prove the runtime object's class or render-thread ownership.")
           PY
       - uses: actions/upload-artifact@v4
