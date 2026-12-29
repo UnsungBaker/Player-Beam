@@ -1,0 +1,112 @@
+name: Audit RenderLevel table usage
+run-name: Trace code references to the RenderLevel relocation table
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/audit-renderlevel-table-usage.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install analysis tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm
+          python3 -m pip install --disable-pip-version-check capstone
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Trace references to the relocation table
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/renderlevel-table-usage.txt"
+          import re, struct, subprocess, sys
+          from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
+          binary=sys.argv[1]
+          def run(args):
+              return subprocess.run(args,check=True,text=True,stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL).stdout
+          data=open(binary,"rb").read()
+          if data[:7] != b"\x7fELF\x02\x01\x01": raise SystemExit("Unexpected ELF")
+          shoff=struct.unpack_from("<Q",data,40)[0]
+          shentsize,shnum,shstrndx=struct.unpack_from("<HHH",data,58)
+          no,ns=struct.unpack_from("<QQ",data,shoff+shstrndx*shentsize+24)
+          names=data[no:no+ns]
+          frames=[]
+          for line in run(["readelf","--debug-dump=frames",binary]).splitlines():
+              m=re.search(r"FDE .*?pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)",line)
+              if m: frames.append((int(m.group(1),16),int(m.group(2),16)))
+          def fde(a): return next((x for x in frames if x[0]<=a<x[1]),None)
+          sections=[]
+          for i in range(shnum):
+              p=shoff+i*shentsize
+              ni,typ=struct.unpack_from("<II",data,p)
+              flags,addr,fo,sz=struct.unpack_from("<QQQQ",data,p+8)
+              if not sz or typ==8 or fo+sz>len(data): continue
+              e=names.find(b"\0",ni)
+              name=names[ni:e].decode("utf-8","replace") if ni<len(names) else "?"
+              if flags&0x4: sections.append((name,addr,fo,sz))
+          page=0x13ad0000
+          slots={0x13ad0080:"RenderLevel wrapper",0x13ad02e0:"RenderLevel caller"}
+          md=Cs(CS_ARCH_ARM64,CS_MODE_ARM); md.detail=False
+          refs=[]
+          for name,base,fo,sz in sections:
+              ins=list(md.disasm(data[fo:fo+sz],base))
+              for i,x in enumerate(ins):
+                  if x.mnemonic!="adrp": continue
+                  m=re.match(r"(x\d+),\s*#(0x[0-9a-f]+)",x.op_str)
+                  if not m or int(m.group(2),16)!=page: continue
+                  reg=m.group(1); current=page; seq=[x]
+                  for y in ins[i+1:i+14]:
+                      seq.append(y)
+                      if y.mnemonic in ("bl","blr","br","ret"): break
+                      if y.mnemonic=="add":
+                          a=re.match(rf"{reg},\s*{reg},\s*#(0x[0-9a-f]+)",y.op_str)
+                          if a: current+=int(a.group(1),16)
+                      l=re.match(rf"(?:ldr|ldar|ldrsw)\s+(x\d+|w\d+),\s*\[{reg}(?:,\s*#(0x[0-9a-f]+))?\]",y.op_str)
+                      if l:
+                          effective=current+(int(l.group(2),16) if l.group(2) else 0)
+                          if effective in slots:
+                              refs.append((name,x.address,y.address,effective,slots[effective],seq.copy()))
+                  if len(refs)>500: break
+          print("Exact target ELF SHA-256 and Build ID verified.")
+          print(f"Executable ADRP references to page 0x{page:x}: scanning complete.")
+          print(f"Loads that resolve exactly to the two relocation slots: {len(refs)}")
+          for name,adrp,use,slot,label,seq in refs:
+              fr=fde(use)
+              print(f"\n## {label} slot=0x{slot:x}; section={name}; ADRP=0x{adrp:x}; load=0x{use:x}; FDE={fr}")
+              for x in seq: print(f"  {x.address:#x}: {x.mnemonic} {x.op_str}")
+          print("\n## All ADRP references to the table page")
+          total=0
+          for name,base,fo,sz in sections:
+              for x in md.disasm(data[fo:fo+sz],base):
+                  if x.mnemonic=="adrp" and re.search(r"#0x13ad0000\b",x.op_str):
+                      total+=1
+                      fr=fde(x.address)
+                      print(f"  {name} 0x{x.address:x} {x.op_str} FDE={fr}")
+          print(f"Total ADRP page references: {total}")
+          print("\nLimit: a table load alone does not identify the class or runtime thread. A candidate must be traced through the loaded object and indirect branch.")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renderlevel-table-usage
+          path: ${{ runner.temp }}/renderlevel-table-usage.txt
+          if-no-files-found: error
+          retention-days: 14
