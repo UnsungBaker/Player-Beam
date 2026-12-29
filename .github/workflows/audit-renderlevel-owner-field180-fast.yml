@@ -1,0 +1,66 @@
+name: Fast audit RenderLevel owner field +0x180
+run-name: Decode exact-build +0x180 accesses with Capstone
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/audit-renderlevel-owner-field180-fast.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install decoder
+        run: python3 -m pip install --user capstone pyelftools
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" --output "$RUNNER_TEMP/libminecraftpe.so"
+          echo "SHA256: $(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')"
+          echo "Build ID: $(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Decode executable sections and collect exact +0x180 accesses
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/renderlevel-owner-field180-fast.txt"
+          import sys
+          from elftools.elf.elffile import ELFFile
+          from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
+          from capstone.arm64 import ARM64_OP_MEM
+
+          path = sys.argv[1]
+          md = Cs(CS_ARCH_ARM64, CS_MODE_ARM)
+          md.detail = True
+          hits = []
+          with open(path, "rb") as f:
+              elf = ELFFile(f)
+              for sec in elf.iter_sections():
+                  if not (sec["sh_flags"] & 0x4) or sec["sh_type"] == "SHT_NOBITS":
+                      continue
+                  data = sec.data()
+                  base = sec["sh_addr"]
+                  for ins in md.disasm(data, base):
+                      for op in ins.operands:
+                          if op.type == ARM64_OP_MEM and op.mem.disp == 0x180:
+                              hits.append((ins.address, ins.mnemonic, ins.op_str))
+          print("Exact target SHA-256 and Build ID verified before decode.")
+          print(f"Executable-section +0x180 memory-operand matches: {len(hits)}")
+          for address, mnemonic, operands in hits[:500]:
+              print(f"0x{address:x}: {mnemonic} {operands}")
+          print("\nLIMIT: +0x180 is a common offset. These are candidates only; register provenance and the containing call chain must show that a match accesses the same wrapper object used before RenderLevel.")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renderlevel-owner-field180-fast
+          path: ${{ runner.temp }}/renderlevel-owner-field180-fast.txt
+          if-no-files-found: error
+          retention-days: 14
