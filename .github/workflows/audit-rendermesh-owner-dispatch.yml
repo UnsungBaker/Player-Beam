@@ -24,7 +24,7 @@ jobs:
         run: |
           set -euo pipefail
           curl --location --fail --retry 3 \
-            "https://github.com/Player-Beam/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
             --output "$RUNNER_TEMP/libminecraftpe.so"
           test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
             "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
