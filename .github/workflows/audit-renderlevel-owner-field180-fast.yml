@@ -54,9 +54,28 @@ jobs:
                               hits.append((ins.address, ins.mnemonic, ins.op_str))
           print("Exact target SHA-256 and Build ID verified before decode.")
           print(f"Executable-section +0x180 memory-operand matches: {len(hits)}")
-          for address, mnemonic, operands in hits[:500]:
-              print(f"0x{address:x}: {mnemonic} {operands}")
-          print("\nLIMIT: +0x180 is a common offset. These are candidates only; register provenance and the containing call chain must show that a match accesses the same wrapper object used before RenderLevel.")
+          print("\nTARGETED DISASSEMBLY: wrapper caller functions and RenderLevel call chain")
+          ranges = [(0x092acc8c, 0x092acfa8), (0x092acfac, 0x092ad68c), (0x0ad69980, 0x0ad6a294)]
+          for start, end in ranges:
+              print(f"\n--- 0x{start:x}..0x{end:x} ---")
+              # Re-decode only the relevant executable section window.
+              with open(path, "rb") as f2:
+                  elf2 = ELFFile(f2)
+                  for sec2 in elf2.iter_sections():
+                      base2 = sec2["sh_addr"]
+                      end2 = base2 + sec2["sh_size"]
+                      if not (sec2["sh_flags"] & 0x4) or start < base2 or end > end2:
+                          continue
+                      off = start - base2
+                      chunk = sec2.data()[off:off + (end - start)]
+                      for ins in md.disasm(chunk, start):
+                          print(f"0x{ins.address:x}: {ins.mnemonic} {ins.op_str}")
+                      break
+          print("\n+0x180 memory accesses inside the wrapper/callback ranges:")
+          for address, mnemonic, operands in hits:
+              if any(start <= address < end for start, end in ranges):
+                  print(f"0x{address:x}: {mnemonic} {operands}")
+          print("\nLIMIT: this targeted disassembly provides instruction context, not proof of runtime class identity or thread ownership.")
           PY
       - uses: actions/upload-artifact@v4
         with:
