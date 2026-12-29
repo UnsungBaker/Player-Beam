@@ -1,0 +1,51 @@
+name: Exact 1.26.71.1 renderer ABI audit
+
+on:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/renderer-abi-audit.yml"
+      - "scripts/audit_render_abi_26711.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  renderer-abi-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install AArch64 disassembler
+        run: python -m pip install --disable-pip-version-check capstone
+
+      - name: Download exact Minecraft 1.26.71.1 ELF
+        env:
+          ELF_URL: https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so
+        run: |
+          curl --fail --location --retry 3 --retry-all-errors \
+            "$ELF_URL" --output "$RUNNER_TEMP/libminecraftpe.so"
+
+      - name: Scan exact-build renderer call sites
+        run: |
+          python scripts/audit_render_abi_26711.py \
+            "$RUNNER_TEMP/libminecraftpe.so" \
+            --output renderer-abi-audit.json
+
+      - name: Upload read-only audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: renderer-abi-audit
+          path: renderer-abi-audit.json
+          if-no-files-found: ignore
+          retention-days: 14
