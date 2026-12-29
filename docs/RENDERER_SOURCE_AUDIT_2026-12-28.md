@@ -660,3 +660,26 @@ This is useful object/register provenance for the immediate caller chain. It doe
 - Tessellator / RenderMesh: **partially validated**; the Tessellator mode-4 / 24-vertex substep remains complete, while the full RenderMesh payload and material-owner provenance remain open.
 - `lineThickness`: **not implemented**.
 - Minecraft 1.26.71.1 runtime test: **not performed**. Runtime drawing remains disabled.
+
+
+### Runtime integration gate recheck
+
+A source-tree check on this branch confirms the exact-build research has not been integrated into the runtime:
+
+- `src/mod/GameSignatureScanner.h` still expects the older Build ID
+  `c49cfa3e05869104c8915406b8865945b9d9c8a7`.
+- The target 1.26.71.1 Build ID is
+  `fe42af0577971740c92ff18cd32978ef4287d824`.
+- `src/mod/GameSignatures_1_26_71_1.h` contains research fingerprints, but
+  `src/mod/WorldRenderer.cpp` is not wired to that namespace/profile.
+- The runtime renderer still resolves the legacy signature set and installs
+  tick/render detours using those addresses.
+
+This is an additional hard gate: do not test or enable the current runtime
+renderer against 1.26.71.1 by changing only the Build ID string. The target
+callback ABI, owner/player identity, actor/AABB layout, Tessellator/RenderMesh
+payload, render-thread/surface lifetime, and safe detour/unhook behavior must
+be validated and integrated as a complete profile first.
+
+No runtime C++ source was changed by the 2026-12-29 audits; only research
+workflow files and this audit document were changed.
