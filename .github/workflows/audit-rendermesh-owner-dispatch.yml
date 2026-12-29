@@ -97,12 +97,12 @@ jobs:
               while window:
                   x=window[0]
                   if x.mnemonic=='adrp':
-                      m=re.match(r'^(x[0-9]+),\\s*#?(0x[0-9a-fA-F]+)$',x.op_str)
+                      m=re.match(r'^(x[0-9]+),\s*#?(0x[0-9a-fA-F]+)$',x.op_str)
                       if m:
                           reg=m.group(1); page=int(m.group(2),16)
                           for y in window[1:5]:
                               if y.mnemonic=='add':
-                                  z=re.match(rf'^{reg},\\s*{reg},\\s*#?(0x[0-9a-fA-F]+)$',y.op_str)
+                                  z=re.match(rf'^{reg},\s*{reg},\s*#?(0x[0-9a-fA-F]+)$',y.op_str)
                                   if z:
                                       slot=page+int(z.group(1),16)
                                       if slot in destinations:
