@@ -162,11 +162,10 @@ references to the five candidate renderer functions, and stores bounded
 Capstone disassembly windows around each caller and function entry as an
 artifact. It does not install hooks or modify runtime code.
 
-The workflow has been committed, but no run result is available yet. The
-GitHub connector did not report a workflow run for the workflow-file commit;
-the workflow may need to be started from the repository's Actions page.
-Even a successful static report will not prove indirect calls, EGL surface
-ownership, runtime thread identity, or live object lifetime.
+The workflow has been committed and its first execution is recorded
+below. A corrected-checksum run is still needed to produce the disassembly
+report. Even a successful static report will not prove indirect calls, EGL
+surface ownership, runtime thread identity, or live object lifetime.
 
 
 ## Workflow run #1 — target checksum pin corrected
