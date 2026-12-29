@@ -149,23 +149,23 @@ with args.elf.open("rb") as stream:
                     "callsite": hex(callsite),
                     "instructions": instructions,
                 })
-            # The 0xad904f0 caller passes rendererPlayer+0x1090 as x2.
-            # Capture a wider read-only window to trace the base register and
-            # the temporary mesh-data object without assuming either ABI.
-            if name == "RenderMesh" and callsite == 0x0AD904F0:
-                start = max(0, callsite - 0x800)
-                end = callsite + 0x20
-                try:
-                    extended = disassemble_window(
-                        data, callsite, start, end, executable, disassembler
-                    )
-                except ValueError:
-                    extended = []
-                target_info["extended_caller_windows"] = [{
-                    "callsite": hex(callsite),
-                    "context_bytes_before": 0x800,
-                    "instructions": extended,
-                }]
+                # The 0xad904f0 caller passes a base+0x1090 address as x2.
+                # Capture a wider read-only window to trace that base register
+                # and the temporary mesh-data object without assuming either ABI.
+                if name == "RenderMesh" and callsite == 0x0AD904F0:
+                    start = max(0, callsite - 0x800)
+                    end = callsite + 0x20
+                    try:
+                        extended = disassemble_window(
+                            data, callsite, start, end, executable, disassembler
+                        )
+                    except ValueError:
+                        extended = []
+                    target_info["extended_caller_windows"] = [{
+                        "callsite": hex(callsite),
+                        "context_bytes_before": 0x800,
+                        "instructions": extended,
+                    }]
             report["targets"][name] = target_info
 
         report["direct_call_scan_complete"] = True
