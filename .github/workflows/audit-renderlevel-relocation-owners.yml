@@ -1,0 +1,136 @@
+name: Audit RenderLevel relocation owners
+run-name: Resolve relocation slots that point to RenderLevel wrapper
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/audit-renderlevel-relocation-owners.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install analysis tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm
+          python3 -m pip install --disable-pip-version-check capstone
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Resolve function-pointer relocation slots and code xrefs
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/renderlevel-relocation-owners.txt"
+          import re, struct, subprocess, sys
+          from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
+          binary=sys.argv[1]
+          def run(args):
+              return subprocess.run(args,check=True,text=True,stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL).stdout
+          data=open(binary,"rb").read()
+          if data[:7] != b"\x7fELF\x02\x01\x01": raise SystemExit("Unexpected ELF")
+          shoff=struct.unpack_from("<Q",data,40)[0]
+          shentsize,shnum,shstrndx=struct.unpack_from("<HHH",data,58)
+          no,ns=struct.unpack_from("<QQ",data,shoff+shstrndx*shentsize+24)
+          names=data[no:no+ns]
+          sections=[]
+          for i in range(shnum):
+              p=shoff+i*shentsize
+              ni,typ=struct.unpack_from("<II",data,p)
+              flags,addr,fo,sz=struct.unpack_from("<QQQQ",data,p+8)
+              if not sz or typ==8 or fo+sz>len(data): continue
+              e=names.find(b"\0",ni)
+              name=names[ni:e].decode("utf-8","replace") if ni<len(names) else "?"
+              sections.append((name,typ,flags,addr,fo,sz))
+          def section_at(addr):
+              return next((s for s in sections if s[3]<=addr<s[3]+s[5]),None)
+          targets={0x092acc8c:"RenderLevel wrapper",0x092acfac:"RenderLevel caller"}
+          reltext=run(["readelf","-rW",binary])
+          matches=[]
+          for line in reltext.splitlines():
+              m=re.match(r"\s*([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+(R_AARCH64_\w+)\s+(.+?)\s*$",line)
+              if not m: continue
+              offset=int(m.group(1),16); typ=m.group(3); tail=m.group(4).split()
+              if not tail: continue
+              try: addend=int(tail[-1],16)
+              except ValueError: continue
+              if addend in targets:
+                  matches.append((offset,typ,addend,line.strip()))
+          print("Exact target ELF SHA-256 and Build ID verified.")
+          print("\n## Relocations whose addend is a target function")
+          for offset,typ,addend,line in matches:
+              sec=section_at(offset)
+              print(f"relocation_slot=0x{offset:x} type={typ} addend=0x{addend:x} ({targets[addend]})")
+              print(f"  {line}")
+              if sec:
+                  name,_,_,addr,fo,sz=sec
+                  rel=offset-addr
+                  print(f"  storage_section={name} section_range=0x{addr:x}..0x{addr+sz:x}")
+                  lo=max(0,rel-0x40); hi=min(sz,rel+0x48)
+                  for off in range(lo,hi,8):
+                      if off+8<=sz:
+                          value=struct.unpack_from("<Q",data,fo+off)[0]
+                          print(f"    {addr+off:#x}: {value:#018x}")
+          print(f"Total matching relocation entries: {len(matches)}")
+          slots=[x[0] for x in matches]
+          print("\n## Executable ADRP/ADD/LDR references to relocation storage slots")
+          md=Cs(CS_ARCH_ARM64,CS_MODE_ARM); md.detail=False
+          hits=[]
+          for name,typ,flags,addr,fo,sz in sections:
+              if not flags&0x4: continue
+              ins=list(md.disasm(data[fo:fo+sz],addr))
+              for i,x in enumerate(ins):
+                  if x.mnemonic!="adrp": continue
+                  m=re.match(r"(x\d+),\s*#(0x[0-9a-f]+)",x.op_str)
+                  if not m: continue
+                  reg,page=m.group(1),int(m.group(2),16)
+                  for y in ins[i+1:i+12]:
+                      if y.mnemonic in ("bl","blr","br","ret"): break
+                      if y.mnemonic=="add":
+                          a=re.match(rf"(x\d+),\s*{reg},\s*#(0x[0-9a-f]+)",y.op_str)
+                          if a:
+                              base=page+int(a.group(2),16)
+                              for slot in slots:
+                                  if (slot&~0xfff)==page and slot==base:
+                                      hits.append((name,x.address,y.address,slot,"ADRP+ADD"))
+                      if y.mnemonic.startswith("ldr"):
+                          l=re.match(rf"(x\d+),\s*\[{reg},\s*#(0x[0-9a-f]+)\]",y.op_str)
+                          if l:
+                              address=page+int(l.group(2),16)
+                              if address in slots:
+                                  hits.append((name,x.address,y.address,address,"ADRP+LDR"))
+          for h in hits: print(f"section={h[0]} ADRP=0x{h[1]:x} use=0x{h[2]:x} slot=0x{h[3]:x} form={h[4]}")
+          print(f"Total direct code references to relocation slots: {len(hits)}")
+          print("\n## Nearby relocation entries around each matching slot")
+          relrows=[]
+          for line in reltext.splitlines():
+              m=re.match(r"\s*([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+(R_AARCH64_\w+)\s+(.+?)\s*$",line)
+              if m:
+                  off=int(m.group(1),16)
+                  if any(abs(off-slot)<=0x80 for slot in slots):
+                      relrows.append(line.strip())
+          for line in relrows: print("  "+line)
+          print("\nLimit: a relocation to a function can be a vtable slot, callback table entry, or other pointer. Storage ownership and runtime dispatch still require caller/register provenance.")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renderlevel-relocation-owners
+          path: ${{ runner.temp }}/renderlevel-relocation-owners.txt
+          if-no-files-found: error
+          retention-days: 14
