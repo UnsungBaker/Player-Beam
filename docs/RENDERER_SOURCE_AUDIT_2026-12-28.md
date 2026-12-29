@@ -52,3 +52,77 @@ The config value is loaded but not used by the box geometry or Tessellator calls
 2. Disassemble the complete RenderMesh callee and validate the third-argument material representation and fourth-argument mesh-data layout.
 3. Trace the selected render callback to the actual world-render surface/thread and verify safe hook entry/exit and cleanup.
 4. Only after those contracts are proven, implement width using a supported geometry/material path and add tests.
+
+
+## Exact-build reference corroboration — 2026-12-28 (continued)
+
+The public `TerserahGw/levimusic-android` source was inspected at commit
+`e1d6ea5cf2f01ce2d30ff804e066d99a1a873660`. Its 1.26.71.1 profile records
+the same target identity:
+
+- Build ID: `fe42af0577971740c92ff18cd32978ef4287d824`
+- SHA-256: `7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329`
+- `RenderLevel`: RVA `0x0ad69980`
+- `TessellatorBegin`: RVA `0x0a1ed7d0`
+- `TessellatorColor`: RVA `0x0a1edd84`
+- `TessellatorVertex`: RVA `0x0a1ee020`
+- `MeshHelpersRenderMeshImmediately2`: RVA `0x0ad31764`
+
+Its exact-build profile additionally checks render-coordinate and tessellator
+context fingerprints, plus material-key construction, lookup, map, use,
+pointee, and deletion paths before accepting the 1.26.71.1 renderer ABI.
+This is materially stronger than merely matching the five drawing-function
+byte patterns.
+
+### RenderMesh material representation
+
+In that source, `MaterialPtr` is `std::shared_ptr<void>` with a compile-time
+size check of `0x10`. The native material lookup returns this type, and the
+draw call passes `&material` as RenderMesh's third argument. The selected
+material is resolved from the verified material group (including the
+`selection_box` candidate).
+
+Player Beam currently passes `rendererPlayer + 0x1090`, an address of an
+eight-byte pointer slot, rather than the address of a 16-byte shared-pointer
+object. Because both implementations bind the same exact-build RenderMesh
+entry and use the same four-argument function-pointer shape, this is now a
+high-confidence ABI discrepancy to resolve before any call is enabled.
+It is still not a substitute for inspecting the exact callee and its
+matching in-binary callers; do not simply change the argument or copy the
+other project's material lookup implementation.
+
+Reference files:
+- `https://github.com/TerserahGw/levimusic-android/blob/e1d6ea5cf2f01ce2d30ff804e066d99a1a873660/src/NativeCandidate26711.hpp`
+- `https://github.com/TerserahGw/levimusic-android/blob/e1d6ea5cf2f01ce2d30ff804e066d99a1a873660/src/WorldLyrics3D.hpp`
+
+### Tessellator primitive comparison
+
+The same exact-build reference calls TessellatorBegin with mode `1` and
+four vertices per quad, then emits four vertices for each quad. Player Beam
+uses mode `4` and 24 vertices for twelve independent line segments. This
+does not prove mode `4` is wrong—the intended primitive differs—but confirms
+that the mode/count contract must be derived from the target function and
+matching native callers, not inferred from the signature alone. No change to
+Player Beam's mode or count is justified yet.
+
+### Render callback comparison
+
+The reference installs its render hook at the exact-build `RenderLevel`
+candidate and draws after the original callback. It also validates renderer
+and screen-context pointers, the renderer-player slot, tessellator slot, and
+shader-color storage before drawing. This independently supports
+`0x0ad69980` as a world-render callback candidate. It does not identify the
+actual EGL surface/thread or prove Player Beam's own hook prototype and
+lifetime behavior; those remain open.
+
+### Updated next steps
+
+1. Disassemble `0x0ad31764` and exact-build callers to establish the third
+   argument's concrete object representation and the fourth argument's
+   mesh-buffer contract.
+2. Inspect callers of the three Tessellator methods to establish mode,
+   vertex-count, and object-argument semantics for line primitives.
+3. Trace `RenderLevel` through runtime surface ownership/thread identity;
+   the external implementation is corroboration, not a runtime thread proof.
+4. Keep `lineThickness` unimplemented until a validated line/material path
+   is available.
