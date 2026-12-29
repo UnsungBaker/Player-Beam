@@ -85,37 +85,53 @@ jobs:
                       if abs(ro-dest)<=0x40:
                           nearby.append((ro,ri&0xffffffff,ri>>32,add))
               for x in sorted(nearby): print(f"  relocation dest={x[0]:#x} type={x[1]} sym={x[2]} addend={x[3]:#x}")
+          # Some Android builds use relative vtable entries instead of RELA
+          # absolute pointers. Scan non-executable sections for signed 32-bit
+          # relative offsets that resolve exactly to the candidate function.
+          relative_slots=[]
+          for s in sections:
+              if s['flags']&4 or s['type']==8 or not s['size']: continue
+              if s['off']+s['size']>len(data): continue
+              for rel in range(0,s['size']-3,4):
+                  raw=struct.unpack_from('<i',data,s['off']+rel)[0]
+                  slot=s['addr']+rel
+                  if slot+raw==target:
+                      relative_slots.append((s['name'],slot,raw))
+          print(f"\\nRelative 32-bit function-pointer candidates: {len(relative_slots)}")
+          destinations.update(slot for _,slot,_ in relative_slots)
+          for name,slot,raw in relative_slots:
+              print(f"REL32_SLOT section={name} slot=0x{slot:x} displacement={raw:+#x}")
+          # Stream disassembly with a small lookahead to avoid loading all
+          # instruction objects from the large executable segment at once.
+          import re
           md=Cs(CS_ARCH_ARM64,CS_MODE_LITTLE_ENDIAN)
           execs=[s for s in sections if s['flags']&4 and s['type']!=8 and s['size']]
-          print(f"\nExecutable sections scanned: {len(execs)}")
-          from collections import deque
+          print(f"\\nExecutable sections scanned: {len(execs)}")
           for s in execs:
               code=data[s['off']:s['off']+s['size']]
-              # Stream disassembly with a four-instruction lookahead; never
-              # materialize the entire Minecraft .text section in memory.
               it=iter(md.disasm(code,s['addr']))
-              window=deque()
+              window=[]
               for _ in range(5):
                   try: window.append(next(it))
                   except StopIteration: break
               while window:
                   x=window[0]
                   if x.mnemonic=='adrp':
-                      try: reg,page=x.op_str.split(',')
-                      except ValueError: reg=''; page='0'
-                      if reg:
-                          reg=reg.strip(); page=int(page.strip().lstrip('#'),0)
-                          for y in list(window)[1:5]:
-                              if y.mnemonic=='add' and y.op_str.startswith(reg+', '+reg+','):
-                                  imm=int(y.op_str.rsplit('#',1)[1],0)
-                                  val=page+imm
-                                  if val in destinations:
-                                      print(f"CODE_REF section={s['name']} ADRP 0x{x.address:x} {x.op_str}; ADD 0x{y.address:x} {y.op_str}; slot=0x{val:x}")
-                                  break
-                  window.popleft()
+                      m=re.match(r'^(x[0-9]+),\\s*#?(0x[0-9a-fA-F]+)$',x.op_str)
+                      if m:
+                          reg=m.group(1); page=int(m.group(2),16)
+                          for y in window[1:5]:
+                              if y.mnemonic=='add':
+                                  z=re.match(rf'^{reg},\\s*{reg},\\s*#?(0x[0-9a-fA-F]+)$',y.op_str)
+                                  if z:
+                                      slot=page+int(z.group(1),16)
+                                      if slot in destinations:
+                                          print(f"CODE_REF section={s['name']} ADRP 0x{x.address:x} {x.op_str}; ADD 0x{y.address:x} {y.op_str}; slot=0x{slot:x}")
+                                      break
+                  window.pop(0)
                   try: window.append(next(it))
                   except StopIteration: pass
-          print("\nLimit: relocation and address-reference matches are static evidence only; they do not prove the runtime object's class or render-thread ownership.")
+          print("\\nLimit: relocation and address-reference matches are static evidence only; they do not prove the runtime object's class or render-thread ownership.")
           PY
       - uses: actions/upload-artifact@v4
         with:
