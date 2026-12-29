@@ -17,6 +17,9 @@ TARGETS = {
     "TessellatorColor": 0x0A1EDD84,
     "TessellatorVertex": 0x0A1EE020,
     "RenderMesh": 0x0AD31764,
+    "RenderMeshMaterialBaseCaller": 0x0AD8FE34,
+    "RenderMeshSubmitHelper": 0x11747590,
+    "RenderMeshDispatchHelper": 0x11747700,
 }
 
 parser = argparse.ArgumentParser(description=__doc__)
