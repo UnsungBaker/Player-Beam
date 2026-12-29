@@ -1,0 +1,74 @@
+name: Audit RenderLevel wrapper indirect call sites
+run-name: Disassemble exact RenderLevel wrapper and its immediate caller
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/audit-renderlevel-wrapper-indirect-sites.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LLVM tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Disassemble wrapper and caller FDEs
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/renderlevel-wrapper-indirect-sites.txt"
+          import re, subprocess, sys
+          binary=sys.argv[1]
+          def run(args):
+              return subprocess.run(args,check=True,text=True,stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT).stdout
+          frames=[]
+          for line in run(["readelf","--debug-dump=frames",binary]).splitlines():
+              m=re.search(r"FDE .*?pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)",line)
+              if m: frames.append((int(m.group(1),16),int(m.group(2),16),line.strip()))
+          targets=[0x092acc8c,0x092acfac,0x0ad69980]
+          print("Exact target SHA-256 and GNU Build ID verified.")
+          for target in targets:
+              f=next((x for x in frames if x[0]<=target<x[1]),None)
+              print(f"\n===== TARGET 0x{target:x} =====")
+              if not f:
+                  print("No FDE found"); continue
+              start,end,desc=f
+              print(f"FDE: {desc}")
+              dis=run(["llvm-objdump","-d","--print-imm-hex",
+                       f"--start-address=0x{start:x}",f"--stop-address=0x{end:x}",binary])
+              lines=dis.splitlines()
+              for i,line in enumerate(lines):
+                  if re.search(r"\bblr\s+x\d+",line) or re.search(r"\bbr\s+x\d+",line):
+                      lo=max(0,i-10); hi=min(len(lines),i+4)
+                      print("\n-- indirect branch context --")
+                      print("\n".join(lines[lo:hi]))
+              print("\n-- complete FDE disassembly --")
+              print(dis)
+          print("\nLIMIT: static instruction context can reveal candidate virtual dispatches, but does not identify the owning C++ type or runtime thread without tracing the incoming object and its dispatch provenance.")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renderlevel-wrapper-indirect-sites
+          path: ${{ runner.temp }}/renderlevel-wrapper-indirect-sites.txt
+          if-no-files-found: error
+          retention-days: 14
