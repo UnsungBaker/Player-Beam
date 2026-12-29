@@ -1,4 +1,5 @@
 name: Exact 1.26.71.1 renderer ABI audit
+# The scanner checksum is pinned to the SHA verified from the binary-test3 asset.
 
 on:
   push:
