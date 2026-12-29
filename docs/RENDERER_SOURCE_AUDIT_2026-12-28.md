@@ -423,3 +423,48 @@ treat the .eh_frame match as a vtable reference.
 - lineThickness: **not implemented**.
 - Minecraft 1.26.71.1 runtime test: **not performed**. Keep runtime
   drawing disabled.
+
+
+### Indirect-owner reference scan — run #9
+
+The follow-up [run #9](https://github.com/UnsungBaker/Player-Beam/actions/runs/52506755685)
+completed successfully on commit
+`960cd9f14c3bb9a8b99139feffa857c05f647880`. It verified the same
+1.26.71.1 ELF identity and repeated the RELA, relative-pointer, and
+ADRP+ADD executable-reference scan with the candidate function address
+included directly as a destination.
+
+Results:
+- No RELA entry had an addend equal to `0xad8fe34`.
+- The only relative 32-bit match remained the `.eh_frame` slot at
+  `0x50ce7a8`.
+- No executable ADRP+ADD reference to the candidate function or that
+  relative slot was reported.
+
+This does not prove that the function has no indirect callers: the scan
+covers only the address-materialization patterns implemented in this
+workflow and can miss other instruction sequences, pointer encodings,
+or runtime-generated dispatch. It does mean this scan added no owner,
+vtable, or render-thread evidence. Do not treat the unwind metadata match
+as an indirect-dispatch reference.
+
+The next static investigation should avoid repeating the same narrow
+pattern scan. A useful follow-up is to decode the FDE associated with
+`0xad8fe34` for function-boundary context, then inspect nearby read-only
+and relocation-backed data for candidate vtable/type metadata and trace
+references using more than ADRP+ADD (including literal loads and
+MOVZ/MOVK address construction). Even a match would need caller/register
+provenance before identifying the object owner.
+
+### Current checklist after run #9
+
+- Render thread: **unconfirmed**.
+- Safe drawing point: **partially corroborated, not approved**.
+- Tessellator / RenderMesh arguments: **partially validated**. The
+  Tessellator mode/count/color/vertex call shapes are strongly supported.
+  RenderMesh argument forwarding and the fourth-argument +0x18 field access
+  are established, but material-owner identity and full mesh-data layout
+  remain open.
+- `lineThickness`: **not implemented**.
+- Minecraft 1.26.71.1 runtime test: **not performed**. Keep runtime
+  drawing disabled.
