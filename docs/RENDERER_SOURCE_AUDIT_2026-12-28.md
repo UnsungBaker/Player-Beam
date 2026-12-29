@@ -290,3 +290,18 @@ that this exact caller uses the same layout.
 A follow-up audit run (#4) expands the 0xad904f0 caller window by 0x800
 bytes to trace the base register and stack-local object. Its result is pending
 at the time of this update.
+
+
+### Actor state-vector versus AABB slot
+
+The exact-build reference profile reuses the 1.26.70.3 actor layout and
+explicitly records stateVector at offset 0x230. This corroborates Player
+Beam's actor state-vector offset at +0x230 for the pose read in tickDetour.
+
+It does not validate the separate AABB pointer assumed at actor+0x238.
+In readActorAabb, the pointer loaded from actor+0x230 is assigned to
+componentBase but never used; the AABB is read through the pointer loaded
+from actor+0x238. No exact-build caller/layout evidence currently proves
+that +0x238 is an AABB component pointer or that the pointed memory begins
+with two Vec3 values. Keep player-box drawing disabled until that slot and
+the bounds structure are independently validated.
