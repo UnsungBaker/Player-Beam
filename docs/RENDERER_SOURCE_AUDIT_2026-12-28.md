@@ -377,3 +377,49 @@ dispatch/vtable reference this remains a hypothesis, not a completed proof.
 Run #7 expands the entry windows for RenderMesh and both helpers to inspect
 how the fourth argument is consumed. It also retains the caller-base
 function as a scan target. Run #7 is in progress; no result is claimed yet.
+
+
+### RenderMesh fourth-argument field access — run #7
+
+The exact-build [run #7](https://github.com/UnsungBaker/Player-Beam/actions/runs/52503675464)
+completed successfully. In the dispatch helper, the original fourth
+RenderMesh argument arrives in x6 and is preserved in x24. The helper then
+loads a 32-bit field from [x24 + 0x18]. This proves that the fourth argument
+points to data with an accessed field at offset +0x18; it does not prove the
+complete structure size or layout. The fourth-argument contract therefore
+remains only partially validated.
+
+### Indirect-owner reference scan — run #8
+
+The follow-up [run #8](https://github.com/UnsungBaker/Player-Beam/actions/runs/52505565577)
+verified the exact target ELF and scanned RELA entries plus relative
+32-bit references for the candidate function at 0xad8fe34.
+
+Results:
+- No RELA entry had an addend equal to the candidate function.
+- One relative 32-bit match was found in section .eh_frame at slot
+  0x50ce7a8, with displacement +0x5cc168c resolving to 0xad8fe34.
+- No relative reference in this result identifies a vtable slot or a
+  runtime object owner. The .eh_frame match is unwind metadata, not
+  evidence of a virtual dispatch entry.
+
+Consequently, the first-argument object's identity in the function at
+0xad8fe34 remains unresolved. This scan does not establish render-thread
+ownership, callback registration, or a safe hook point. The next useful
+static route is to inspect the function's unwind/FDE record only as a
+function-boundary aid, then continue tracing its indirect callers through
+nearby code/data references and candidate vtable/type metadata. Do not
+treat the .eh_frame match as a vtable reference.
+
+### Current checklist after run #8
+
+- Render thread: **unconfirmed**.
+- Safe drawing point: **partially corroborated, not approved**.
+- Tessellator / RenderMesh arguments: **partially validated**. The
+  Tessellator mode/count/color/vertex call shapes are strongly supported.
+  RenderMesh argument forwarding and the fourth-argument +0x18 field access
+  are established, but the material owner's identity and full mesh-data
+  layout remain open.
+- lineThickness: **not implemented**.
+- Minecraft 1.26.71.1 runtime test: **not performed**. Keep runtime
+  drawing disabled.
