@@ -532,3 +532,72 @@ thread-identity proof without a relevant callsite and runtime context.
 - `lineThickness`: **not implemented**.
 - Minecraft 1.26.71.1 runtime test: **not performed**. Keep runtime drawing
   disabled.
+
+
+## RenderLevel indirect-dispatch and relocation follow-up — 2026-12-29
+
+Additional exact-build workflows were added and completed:
+
+- [Indirect-dispatch scan](https://github.com/UnsungBaker/Player-Beam/actions/runs/52522664353), artifact `18145995464`.
+- [Relocation-owner scan](https://github.com/UnsungBaker/Player-Beam/actions/runs/52522992744), artifact `18145258101`.
+- [Table-usage scan](https://github.com/UnsungBaker/Player-Beam/actions/runs/52523325659), artifact `18144433597`.
+- [Table-relocation-user scan](https://github.com/UnsungBaker/Player-Beam/actions/runs/52523687723), artifact `18144613280`.
+
+Every run verified the pinned target SHA-256 and Build ID before analysis.
+
+### Confirmed relocation slots
+
+The corrected relocation parser found two `R_AARCH64_RELATIVE` entries in
+`.rela.dyn` whose addends point to the two RenderLevel-chain functions:
+
+- relocation storage slot `0x13ad0080` in `.data.rel.ro` points to
+  `0x092acc8c`;
+- relocation storage slot `0x13ad02e0` in `.data.rel.ro` points to
+  `0x092acfac`.
+
+The surrounding `.data.rel.ro` region contains a dense sequence of other
+function-pointer relocations. This is evidence that both functions are
+represented in a static function-pointer region. It is **not enough to call
+the region a vtable** or to identify its owning class: no executable
+ADRP/ADD/LDR sequence was found that directly loads either exact slot, and
+the follow-up found no relocation whose addend points back into the table
+range.
+
+The previous broad raw-data scan reported apparent matches inside
+`.rela.dyn` and `.eh_frame_hdr`; these were relocation/unwind metadata,
+not independent code references. They must not be interpreted as vtable
+xrefs.
+
+### Current dispatch conclusion
+
+- `0x092acfac..0x092ad68c` contains both direct calls to RenderLevel.
+- `0x092acc8c..0x092acfa8` calls that containing function at
+  `0x092ace70`.
+- Direct-BL scans found zero callers of `0x092acc8c`.
+- The relocation at `0x13ad0080` proves a static pointer slot targets
+  `0x092acc8c`, but no code/object provenance has yet connected that slot
+  to the runtime caller.
+
+The next useful route is to trace how the `.data.rel.ro` pointer region
+is referenced indirectly (for example through an object vptr, registration
+table, or constructor path), rather than repeat direct-BL or direct
+ADRP/ADD scans.
+
+### Thread-marker correction
+
+The `TPIDR_EL0 + 0x28` value saved in the two function prologues is checked
+again in their epilogues. This is consistent with the platform stack
+protector canary and is not evidence of render-thread identity. The
+`pthread_self` import likewise does not prove that these functions call
+it or identify a render thread.
+
+### Checklist after the relocation follow-up
+
+- Render thread: **unconfirmed**.
+- Safe drawing point: **partially corroborated, not approved**.
+- Tessellator / RenderMesh arguments: **partially validated**. The
+  Tessellator mode-4 / 24-vertex substep remains the only completed
+  substep; the full RenderMesh contract is still open.
+- `lineThickness`: **not implemented**.
+- Minecraft 1.26.71.1 runtime test: **not performed**. Runtime drawing
+  remains disabled.
