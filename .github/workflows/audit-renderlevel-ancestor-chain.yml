@@ -1,0 +1,116 @@
+name: Audit RenderLevel ancestor chain
+run-name: Trace callers above the RenderLevel dispatch chain
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/audit-renderlevel-ancestor-chain.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install analysis tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm
+          python -m pip install --disable-pip-version-check capstone
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Trace direct-call ancestors
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/renderlevel-ancestor-chain.txt"
+          import re, struct, subprocess, sys
+          from collections import deque
+          from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
+          binary=sys.argv[1]
+          def run(args):
+              return subprocess.run(args,check=True,text=True,stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL).stdout
+          frames=[]
+          for line in run(["readelf","--debug-dump=frames",binary]).splitlines():
+              m=re.search(r"FDE .*?pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)",line)
+              if m: frames.append((int(m.group(1),16),int(m.group(2),16),line.strip()))
+          def fde(addr):
+              xs=[x for x in frames if x[0]<=addr<x[1]]
+              return min(xs,key=lambda x:x[1]-x[0]) if xs else None
+          data=open(binary,"rb").read()
+          if data[:7] != b"\x7fELF\x02\x01\x01": raise SystemExit("Unexpected ELF")
+          phoff=struct.unpack_from("<Q",data,32)[0]
+          phentsize,phnum=struct.unpack_from("<HH",data,54)
+          segs=[]
+          for i in range(phnum):
+              off=phoff+i*phentsize
+              typ,flags=struct.unpack_from("<II",data,off)
+              if typ==1 and flags&1:
+                  po,pv,_,fs=struct.unpack_from("<QQQQ",data,off+8)
+                  segs.append((pv,pv+fs,po))
+          def sx(v,b):
+              s=1<<(b-1); return (v^s)-s
+          callers={}
+          for lo,hi,off in segs:
+              for pos in range(off,off+(hi-lo)-3,4):
+                  w=struct.unpack_from("<I",data,pos)[0]
+                  if w&0xfc000000==0x94000000:
+                      pc=lo+pos-off; dst=pc+(sx(w&0x03ffffff,26)<<2)
+                      callers.setdefault(dst,[]).append(pc)
+          md=Cs(CS_ARCH_ARM64,CS_MODE_ARM)
+          def show(addr,limit=18):
+              fr=fde(addr)
+              if not fr: print("    FDE unresolved"); return
+              lo,hi,_=fr
+              print(f"    FDE 0x{lo:x}..0x{hi:x} size={hi-lo:#x}")
+              if hi-lo>0x500: hi=lo+0x500
+              sg=next((s for s in segs if s[0]<=lo and hi<=s[1]),None)
+              if not sg: return
+              base,end,off=sg
+              raw=data[off+lo-base:off+hi-base]
+              ins=list(md.disasm(raw,lo))
+              for x in ins[:limit]:
+                  print(f"      {x.address:#x}: {x.mnemonic} {x.op_str}")
+          start=0x92acc8c
+          print("Exact target ELF SHA-256 and Build ID verified.")
+          print(f"Starting ancestor candidate: 0x{start:x}")
+          q=deque([(start,0)])
+          seen={start}
+          while q:
+              target,depth=q.popleft()
+              if depth>=4: continue
+              sites=callers.get(target,[])
+              print(f"\n## depth={depth+1} target=0x{target:x} direct_BL_callers={len(sites)}")
+              for site in sites[:24]:
+                  fr=fde(site)
+                  print(f"  callsite=0x{site:x}")
+                  if not fr: continue
+                  entry=fr[0]
+                  print(f"  caller_candidate=0x{entry:x}..0x{fr[1]:x}")
+                  if entry not in seen:
+                      seen.add(entry)
+                      show(entry)
+                      q.append((entry,depth+1))
+              if len(sites)>24: print(f"  ... {len(sites)-24} callers omitted")
+          print("\nLimit: direct BL/FDE ancestry is static evidence; it cannot by itself prove a render thread, EGL surface, or callback ownership.")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renderlevel-ancestor-chain
+          path: ${{ runner.temp }}/renderlevel-ancestor-chain.txt
+          if-no-files-found: error
+          retention-days: 14
