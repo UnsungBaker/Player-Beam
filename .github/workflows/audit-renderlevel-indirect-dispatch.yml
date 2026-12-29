@@ -1,0 +1,127 @@
+name: Audit RenderLevel indirect dispatch references
+run-name: Search exact-build code and data references to RenderLevel wrapper
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/audit-renderlevel-indirect-dispatch.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install analysis tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm
+          python3 -m pip install --disable-pip-version-check capstone
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Scan indirect code and data references
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/renderlevel-indirect-dispatch.txt"
+          import re, struct, subprocess, sys
+          from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
+          binary=sys.argv[1]
+          def run(args):
+              return subprocess.run(args,check=True,text=True,stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL).stdout
+          data=open(binary,"rb").read()
+          if data[:7] != b"\x7fELF\x02\x01\x01": raise SystemExit("Unexpected ELF")
+          shoff=struct.unpack_from("<Q",data,40)[0]
+          shentsize,shnum,shstrndx=struct.unpack_from("<HHH",data,58)
+          if not shoff or shentsize<64: raise SystemExit("No usable section table")
+          names_off,names_size=struct.unpack_from("<QQ",data,shoff+shstrndx*shentsize+24)
+          names=data[names_off:names_off+names_size]
+          sections=[]
+          for i in range(shnum):
+              off=shoff+i*shentsize
+              name_idx,typ=struct.unpack_from("<II",data,off)
+              flags,addr,fileoff,size=struct.unpack_from("<QQQQ",data,off+8)
+              if not size or typ==8 or fileoff+size>len(data): continue
+              end=names.find(b"\0",name_idx)
+              name=names[name_idx:end].decode("utf-8","replace") if name_idx<len(names) else "?"
+              sections.append((name,typ,flags,addr,fileoff,size))
+          targets={0x092acc8c:"RenderLevel wrapper",0x092acfac:"RenderLevel caller"}
+          target_pages={t&~0xfff for t in targets}
+          md=Cs(CS_ARCH_ARM64,CS_MODE_ARM); md.detail=False
+          print("Exact target ELF SHA-256 and Build ID verified.")
+          print("Targets:",", ".join(f"{n}=0x{a:x}" for a,n in targets.items()))
+          print("\n## Executable ADRP + ADD materializations")
+          code_hits=[]
+          for name,typ,flags,addr,fo,sz in sections:
+              if not (flags&0x4): continue
+              code=data[fo:fo+sz]
+              ins=list(md.disasm(code,addr))
+              for i,x in enumerate(ins):
+                  if x.mnemonic!="adrp": continue
+                  m=re.match(r"(x\d+),\s*#(0x[0-9a-f]+)",x.op_str)
+                  if not m: continue
+                  reg,page=m.group(1),int(m.group(2),16)
+                  if page not in target_pages: continue
+                  for y in ins[i+1:i+9]:
+                      if y.mnemonic in ("bl","blr","br","ret"): break
+                      if y.mnemonic=="add":
+                          am=re.match(rf"{reg},\s*{reg},\s*#(0x[0-9a-f]+)",y.op_str)
+                          if am:
+                              value=page+int(am.group(1),16)
+                              if value in targets:
+                                  row=(name,x.address,y.address,value,targets[value])
+                                  code_hits.append(row)
+          for row in code_hits:
+              print(f"section={row[0]} ADRP=0x{row[1]:x} ADD=0x{row[2]:x} -> 0x{row[3]:x} ({row[4]})")
+          print(f"Total exact ADRP+ADD materializations: {len(code_hits)}")
+          print("\n## Non-executable data pointer candidates")
+          data_hits=[]
+          for name,typ,flags,addr,fo,sz in sections:
+              if flags&0x4 or name in (".eh_frame",".debug_frame"): continue
+              blob=data[fo:fo+sz]
+              for off in range(0,len(blob)-7,8):
+                  value=struct.unpack_from("<Q",blob,off)[0]
+                  if value in targets:
+                      data_hits.append((name,addr+off,"ABS64",value,targets[value]))
+              for off in range(0,len(blob)-3,4):
+                  disp=struct.unpack_from("<i",blob,off)[0]
+                  slot=addr+off
+                  for base in (slot,slot+4,addr):
+                      value=base+disp
+                      if value in targets:
+                          data_hits.append((name,slot,"REL32",value,targets[value]))
+          for row in data_hits[:300]:
+              print(f"section={row[0]} slot=0x{row[1]:x} kind={row[2]} -> 0x{row[3]:x} ({row[4]})")
+          print(f"Total non-executable data candidates: {len(data_hits)}")
+          print("\n## Relocations with matching addends")
+          rel=run(["readelf","-rW",binary])
+          rel_hits=[]
+          for line in rel.splitlines():
+              m=re.search(r"\bR_AARCH64_\w+\s+\S+\s+([0-9a-fA-F]+)(?:\s|$)",line)
+              if m:
+                  value=int(m.group(1),16)
+                  if value in targets: rel_hits.append((value,line.strip()))
+          for value,line in rel_hits: print(f"target=0x{value:x} {targets[value]}: {line}")
+          print(f"Total relocation addend matches: {len(rel_hits)}")
+          print("\nLimit: raw data matches can be false positives; absence of these patterns does not rule out indirect dispatch. Every candidate needs code/register provenance and object-owner validation.")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renderlevel-indirect-dispatch
+          path: ${{ runner.temp }}/renderlevel-indirect-dispatch.txt
+          if-no-files-found: error
+          retention-days: 14
