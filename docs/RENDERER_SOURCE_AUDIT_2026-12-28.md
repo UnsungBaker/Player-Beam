@@ -188,3 +188,105 @@ Run #1 produced no disassembly artifact because identity validation correctly
 failed closed before scanning. The corrected script has not yet produced a
 new report; no RenderMesh or Tessellator call-site conclusion is drawn from
 that failed run.
+
+
+## Corrected exact-build call-site audit — 2026-12-29
+
+The corrected-checksum workflow completed successfully in
+[run #3](https://github.com/UnsungBaker/Player-Beam/actions/runs/52432501211),
+using the exact ELF identity recorded above. It found direct AArch64 BL callers:
+
+| Target | Direct callers |
+|---|---:|
+| RenderLevel | 2 |
+| TessellatorBegin | 61 |
+| TessellatorColor | 102 |
+| TessellatorVertex | 153 |
+| RenderMesh | 19 |
+
+### RenderLevel callback arguments
+
+The two exact-build callers at 0x92ad0d8 and 0x92ad168 explicitly set
+x0, x1, and x2 before calling 0x0ad69980. The candidate function
+entry stores x0, x1, and x2 into separate saved registers. This strongly
+corroborates the three-pointer callback shape used by Player Beam. It does not
+identify the EGL surface, prove render-thread ownership, or validate object
+lifetime during unload.
+
+### Tessellator primitive and argument evidence
+
+The exact-build TessellatorBegin entry at 0x0a1ed7d0 stores w2 as the
+primitive selector and w3 as the requested capacity. Its internal capacity
+checks divide the vertex count by:
+
+- 4 when the selector is 1;
+- 2 when the selector is 4;
+- 3 when the selector is 2.
+
+This is consistent with selectors 1, 4, and 2 representing four-,
+two-, and three-vertex primitives respectively. In particular, Player Beam's
+selector 4 is consistent with independent line segments, and a capacity of
+24 is consistent with 12 two-vertex edges. The source call
+Begin(tessellator, nullptr, 4, 24, 0) therefore has strong exact-build
+support for its primitive selector and vertex count.
+
+The exact-build TessellatorColor body consumes four floating-point values
+from s0–s3 and scales them by 255 before integer conversion. The
+TessellatorVertex body consumes three coordinates from s0–s2. These
+observations corroborate the current color and vertex argument shapes.
+The audit remains static and does not prove the live tessellator object's
+lifetime or the full meaning of every parameter.
+
+### RenderMesh material argument — previous warning corrected
+
+The exact-build RenderMesh candidate has 19 direct callers. At caller
+0x0ad904f0, the instructions set:
+
+- x2 = x19 + 0x1090;
+- x3 = x29 - 0x50 (a stack-local address);
+- x0 = x20;
+- x1 = x21;
+
+immediately before calling 0x0ad31764.
+
+This is an important native precedent for a third argument at offset
++0x1090. The caller's base register x19 still needs to be traced back to
+its object identity before equating it conclusively with Player Beam's
+rendererPlayer. The callee saves the original third argument in x21 and
+fourth argument in x20, then forwards them to its downstream helper;
+this confirms the argument positions but not their C++ object types.
+
+Correction to the earlier warning: Player Beam's readPointer reads only the
+first machine word at rendererPlayer + 0x1090; that does not establish
+that the whole object is only eight bytes. The address passed to RenderMesh
+could still refer to a larger object such as the 16-byte shared_ptr<void>
+used by the independent reference implementation. Therefore the earlier
+claim that Player Beam necessarily passed an eight-byte pointer-slot object
+was too strong and is withdrawn. The material representation remains open
+until the extended caller context and object-base provenance are checked.
+
+The fourth argument at 0xad904f0 is a stack-local address, but its complete
+size/layout is not established by the short callsite window. The independent
+reference's 0x58-byte temporary is corroborating evidence only, not proof
+that this exact caller uses the same layout.
+
+### Updated checklist
+
+- Render thread: **unconfirmed**. RenderLevel is corroborated as a callback
+  candidate, but EGL surface/thread ownership remains unproven.
+- Safe drawing point: **partially corroborated**. The exact-build RenderLevel
+  callback shape and Tessellator context use are supported; object lifetime,
+  surface identity, and safe cleanup are still open.
+- Tessellator / RenderMesh arguments: **partially validated**. Tessellator
+  selector 4, 24 vertices, color floats, and vertex floats have strong
+  exact-build support. RenderMesh argument positions are supported, but
+  material-base identity and mesh-buffer layout still need wider caller
+  tracing.
+- lineThickness: **not implemented**. The line primitive evidence does not
+  establish a native line-width parameter.
+- Minecraft 1.26.71.1 runtime test: **not performed**. Keep runtime hooks
+  disabled until the remaining contracts and thread/surface checks are safe.
+
+A follow-up audit run (#4) expands the 0xad904f0 caller window by 0x800
+bytes to trace the base register and stack-local object. Its result is pending
+at the time of this update.
