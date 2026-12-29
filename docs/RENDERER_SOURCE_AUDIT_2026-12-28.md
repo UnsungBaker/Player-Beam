@@ -468,3 +468,67 @@ provenance before identifying the object owner.
 - `lineThickness`: **not implemented**.
 - Minecraft 1.26.71.1 runtime test: **not performed**. Keep runtime
   drawing disabled.
+
+
+## RenderLevel caller-chain follow-up — 2026-12-29
+
+The exact-build caller-chain workflow completed successfully:
+
+- [RenderLevel caller-chain run](https://github.com/UnsungBaker/Player-Beam/actions/runs/52520635052)
+- Artifact: `renderlevel-caller-chain`, ID `18143363253`
+- [Upstream-dispatch follow-up run](https://github.com/UnsungBaker/Player-Beam/actions/runs/52522374612)
+- Artifact: `renderlevel-upstream-dispatch`, ID `18145650774`
+- [Independent ancestor-chain run](https://github.com/UnsungBaker/Player-Beam/actions/runs/52522299430)
+- Artifact: `renderlevel-ancestor-chain`, ID `18145386783`
+
+All three workflows verified the exact target ELF SHA-256 and GNU Build ID before scanning.
+
+### What the new call-chain trace establishes
+
+The two calls to RenderLevel at `0x0ad69980` are inside the same function range:
+`0x092acfac..0x092ad68c`. Both callsites prepare x0, x1, and x2 from
+saved registers before the call. The containing function itself is called
+from `0x092acc8c..0x092acfa8` at callsite `0x092ace70`, with x0, x1,
+and x2 passed through.
+
+This confirms a two-level direct-call relationship around the RenderLevel
+candidate, but it does not identify the top-level owner or thread.
+
+### Important negative result
+
+The exact-build executable scan found **zero direct BL callers** of
+`0x092acc8c`. A separate ancestor-chain workflow independently reported
+the same result. This means the current direct-call scan cannot trace above
+that function. It does **not** prove the function is unused: it may be
+entered through an indirect call, a virtual dispatch/table, a function
+pointer, or another address-materialization pattern not covered by this
+direct-BL scan.
+
+The next useful investigation is therefore an exact-build search for
+references to `0x092acc8c` in relocation-backed data and executable code,
+including ADRP/ADD, literal loads, MOVZ/MOVK construction, and likely
+dispatch tables. Any candidate reference must be traced back to its object
+and caller before assigning a class or thread.
+
+### Thread evidence correction
+
+The prologue in both functions reads `TPIDR_EL0 + 0x28` and later compares
+the saved value in the epilogue. This pattern is consistent with a stack
+protector canary. It is **not** evidence that the function belongs to a
+particular render thread. The imported `pthread_self` symbol is also not
+thread-identity proof without a relevant callsite and runtime context.
+
+### Current checklist after this follow-up
+
+- Render thread: **unconfirmed**. The top-level owner of `0x092acc8c`
+  and runtime thread identity remain unresolved.
+- Safe drawing point: **partially corroborated, not approved**. RenderLevel
+  remains a world-render candidate, but the dispatch owner, pass boundary,
+  surface, and lifetime checks are still open.
+- Tessellator / RenderMesh arguments: **partially validated**. The
+  Tessellator mode-4 / 24-vertex substep remains strongly supported.
+  RenderMesh third-argument forwarding and fourth-argument field access
+  are known, but the full mesh-data layout and owner provenance remain open.
+- `lineThickness`: **not implemented**.
+- Minecraft 1.26.71.1 runtime test: **not performed**. Keep runtime drawing
+  disabled.
