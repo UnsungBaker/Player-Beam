@@ -1,0 +1,114 @@
+name: Audit RenderMesh Owner Dispatch References
+run-name: Trace relocation and indirect-dispatch references to the RenderMesh owner candidate
+
+on:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/audit-rendermesh-owner-dispatch.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install AArch64 disassembler
+        run: |
+          python3 -m pip install --user --break-system-packages capstone
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/Player-Beam/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Scan RELA function pointers and executable references
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/rendermesh-owner-dispatch.txt"
+          import struct, sys
+          from capstone import Cs, CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN
+          path=sys.argv[1]; data=open(path,'rb').read()
+          if data[:4] != b'\x7fELF' or data[4] != 2 or data[5] != 1:
+              raise SystemExit("Expected ELF64 little-endian")
+          shoff=struct.unpack_from('<Q',data,40)[0]
+          shentsize,shnum,shstrndx=struct.unpack_from('<HHH',data,58)
+          shstr_off,shstr_size=struct.unpack_from('<QQ',data,shoff+shstrndx*shentsize+24)
+          shstr=data[shstr_off:shstr_off+shstr_size]
+          sections=[]
+          for i in range(shnum):
+              o=shoff+i*shentsize
+              ni,typ=struct.unpack_from('<II',data,o)
+              flags,addr,fo,size=struct.unpack_from('<QQQQ',data,o+8)
+              link,info=struct.unpack_from('<II',data,o+40)
+              align,entsize=struct.unpack_from('<QQ',data,o+48)
+              end=shstr.find(b'\0',ni)
+              name=shstr[ni:end].decode('utf-8','replace') if ni<len(shstr) else '?'
+              sections.append(dict(name=name,type=typ,flags=flags,addr=addr,off=fo,size=size,link=link,info=info,entsize=entsize))
+          target=0xad8fe34
+          rela=[]
+          for s in sections:
+              if s['type']!=4 or s['entsize']<24 or not s['entsize']: continue
+              for p in range(s['off'],s['off']+s['size']-23,s['entsize']):
+                  ro,ri,add=struct.unpack_from('<QQq',data,p)
+                  if add==target:
+                      rela.append((s['name'],p,ro,ri&0xffffffff,ri>>32,add))
+          print("Verified exact target ELF SHA-256 and Build ID.")
+          print(f"Candidate function RVA: 0x{target:x}")
+          print(f"RELA entries whose addend equals candidate: {len(rela)}")
+          destinations=set()
+          for name,p,ro,typ,sym,add in rela:
+              destinations.add(ro)
+              print(f"RELA section={name} file=0x{p:x} destination=0x{ro:x} type={typ} symbol={sym} addend=0x{add:x}")
+          for dest in sorted(destinations):
+              owner=next((s for s in sections if s['type']!=8 and s['addr']<=dest<s['addr']+s['size']),None)
+              print(f"\nDESTINATION 0x{dest:x} section={owner['name'] if owner else 'unmapped'}")
+              if owner:
+                  for delta in range(-0x40,0x48,8):
+                      va=dest+delta
+                      if owner['addr']<=va<=owner['addr']+owner['size']-8:
+                          off=owner['off']+(va-owner['addr'])
+                          print(f"  {va:#x}: {struct.unpack_from('<Q',data,off)[0]:#018x}")
+              nearby=[]
+              for s in sections:
+                  if s['type']!=4 or s['entsize']<24 or not s['entsize']: continue
+                  for p in range(s['off'],s['off']+s['size']-23,s['entsize']):
+                      ro,ri,add=struct.unpack_from('<QQq',data,p)
+                      if abs(ro-dest)<=0x40:
+                          nearby.append((ro,ri&0xffffffff,ri>>32,add))
+              for x in sorted(nearby): print(f"  relocation dest={x[0]:#x} type={x[1]} sym={x[2]} addend={x[3]:#x}")
+          md=Cs(CS_ARCH_ARM64,CS_MODE_LITTLE_ENDIAN)
+          execs=[s for s in sections if s['flags']&4 and s['type']!=8 and s['size']]
+          print(f"\nExecutable sections scanned: {len(execs)}")
+          for s in execs:
+              code=data[s['off']:s['off']+s['size']]
+              # Print ADRP/ADD pairs whose computed page/address equals a function-pointer slot.
+              ins=list(md.disasm(code,s['addr']))
+              for i,x in enumerate(ins):
+                  if x.mnemonic!='adrp': continue
+                  try: reg,page=x.op_str.split(',')
+                  except ValueError: continue
+                  reg=reg.strip(); page=int(page.strip().lstrip('#'),0)
+                  for y in ins[i+1:i+5]:
+                      if y.mnemonic=='add' and y.op_str.startswith(reg+', '+reg+','):
+                          imm=int(y.op_str.rsplit('#',1)[1],0)
+                          val=page+imm
+                          if val in destinations:
+                              print(f"CODE_REF section={s['name']} ADRP 0x{x.address:x} {x.op_str}; ADD 0x{y.address:x} {y.op_str}; slot=0x{val:x}")
+                          break
+          print("\nLimit: relocation and address-reference matches are static evidence only; they do not prove the runtime object's class or render-thread ownership.")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rendermesh-owner-dispatch
+          path: ${{ runner.temp }}/rendermesh-owner-dispatch.txt
+          if-no-files-found: error
+          retention-days: 14
