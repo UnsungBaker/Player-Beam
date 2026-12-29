@@ -64,30 +64,12 @@ jobs:
           print("Verified exact target ELF SHA-256 and Build ID.")
           print(f"Candidate function RVA: 0x{target:x}")
           print(f"RELA entries whose addend equals candidate: {len(rela)}")
-          destinations=set()
           for name,p,ro,typ,sym,add in rela:
-              destinations.add(ro)
               print(f"RELA section={name} file=0x{p:x} destination=0x{ro:x} type={typ} symbol={sym} addend=0x{add:x}")
-          for dest in sorted(destinations):
-              owner=next((s for s in sections if s['type']!=8 and s['addr']<=dest<s['addr']+s['size']),None)
-              print(f"\nDESTINATION 0x{dest:x} section={owner['name'] if owner else 'unmapped'}")
-              if owner:
-                  for delta in range(-0x40,0x48,8):
-                      va=dest+delta
-                      if owner['addr']<=va<=owner['addr']+owner['size']-8:
-                          off=owner['off']+(va-owner['addr'])
-                          print(f"  {va:#x}: {struct.unpack_from('<Q',data,off)[0]:#018x}")
-              nearby=[]
-              for s in sections:
-                  if s['type']!=4 or s['entsize']<24 or not s['entsize']: continue
-                  for p in range(s['off'],s['off']+s['size']-23,s['entsize']):
-                      ro,ri,add=struct.unpack_from('<QQq',data,p)
-                      if abs(ro-dest)<=0x40:
-                          nearby.append((ro,ri&0xffffffff,ri>>32,add))
-              for x in sorted(nearby): print(f"  relocation dest={x[0]:#x} type={x[1]} sym={x[2]} addend={x[3]:#x}")
-          # Some Android builds use relative vtable entries instead of RELA
-          # absolute pointers. Scan non-executable sections for signed 32-bit
-          # relative offsets that resolve exactly to the candidate function.
+          # Include the function address itself, not only pointer slots found
+          # in non-executable sections. This catches code materializing it
+          # directly with ADRP+ADD before an indirect branch.
+          destinations={target}
           relative_slots=[]
           for s in sections:
               if s['flags']&4 or s['type']==8 or not s['size']: continue
@@ -97,16 +79,14 @@ jobs:
                   slot=s['addr']+rel
                   if slot+raw==target:
                       relative_slots.append((s['name'],slot,raw))
-          print(f"\\nRelative 32-bit function-pointer candidates: {len(relative_slots)}")
+          print(f"Relative 32-bit function-pointer candidates: {len(relative_slots)}")
           destinations.update(slot for _,slot,_ in relative_slots)
           for name,slot,raw in relative_slots:
               print(f"REL32_SLOT section={name} slot=0x{slot:x} displacement={raw:+#x}")
-          # Stream disassembly with a small lookahead to avoid loading all
-          # instruction objects from the large executable segment at once.
           import re
           md=Cs(CS_ARCH_ARM64,CS_MODE_LITTLE_ENDIAN)
           execs=[s for s in sections if s['flags']&4 and s['type']!=8 and s['size']]
-          print(f"\\nExecutable sections scanned: {len(execs)}")
+          print(f"Executable sections scanned: {len(execs)}")
           for s in execs:
               code=data[s['off']:s['off']+s['size']]
               it=iter(md.disasm(code,s['addr']))
@@ -126,12 +106,12 @@ jobs:
                                   if z:
                                       slot=page+int(z.group(1),16)
                                       if slot in destinations:
-                                          print(f"CODE_REF section={s['name']} ADRP 0x{x.address:x} {x.op_str}; ADD 0x{y.address:x} {y.op_str}; slot=0x{slot:x}")
+                                          print(f"CODE_REF section={s['name']} ADRP 0x{x.address:x} {x.op_str}; ADD 0x{y.address:x} {y.op_str}; target=0x{slot:x}")
                                       break
                   window.pop(0)
                   try: window.append(next(it))
                   except StopIteration: pass
-          print("\\nLimit: relocation and address-reference matches are static evidence only; they do not prove the runtime object's class or render-thread ownership.")
+          print("Limit: static address references do not prove runtime object ownership or render-thread identity.")
           PY
       - uses: actions/upload-artifact@v4
         with:
