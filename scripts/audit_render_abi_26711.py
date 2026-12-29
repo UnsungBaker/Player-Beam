@@ -21,6 +21,12 @@ TARGETS = {
     "RenderMeshSubmitHelper": 0x11747590,
     "RenderMeshDispatchHelper": 0x11747700,
 }
+ENTRY_WINDOW_SIZES = {
+    "RenderMesh": 0x300,
+    "RenderMeshMaterialBaseCaller": 0x400,
+    "RenderMeshSubmitHelper": 0x500,
+    "RenderMeshDispatchHelper": 0x800,
+}
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("elf", type=Path)
@@ -135,7 +141,9 @@ with args.elf.open("rb") as stream:
                 "direct_bl_call_count": len(refs),
                 "direct_bl_callers": [hex(x) for x in refs],
                 "entry_window": disassemble_window(
-                    data, rva, rva, rva + 0x180, executable, disassembler
+                    data, rva, rva,
+                    rva + ENTRY_WINDOW_SIZES.get(name, 0x180),
+                    executable, disassembler
                 ),
                 "caller_windows": [],
             }
