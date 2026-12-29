@@ -1,5 +1,5 @@
 name: Audit RenderLevel Dispatch Table Neighborhood
-run-name: Inspect relocation neighborhood around RenderLevel caller methods
+run-name: Recheck RenderLevel wrapper and caller disassembly after indirect-reference audit
 
 on:
   workflow_dispatch:
