@@ -119,6 +119,40 @@ jobs:
           done
           echo "===== Direct callers of FDE entry addresses ====="
           llvm-objdump -d --print-imm-hex "$BIN" | grep -E 'bl[[:space:]]+0x0*(92acfac|135f1668|135f9cc4|135fb81c|135fb958|135f99e0)([[:space:]]|$)' || true
+      - name: Trace pthread_create entrypoint argument setup
+        run: |
+          set -euo pipefail
+          BIN="$RUNNER_TEMP/libminecraftpe.so"
+          OUT="$RUNNER_TEMP/pthread-create-entrypoints.txt"
+          llvm-objdump -d --print-imm-hex "$BIN" > "$RUNNER_TEMP/full-disassembly.txt"
+          python3 - "$RUNNER_TEMP/full-disassembly.txt" "$OUT" <<'PY'
+          import re, sys
+          lines=open(sys.argv[1],errors='replace').read().splitlines()
+          out=open(sys.argv[2],'w')
+          targets=[0xecf6f1c,0xecf77e0,0x11a4ba50,0x11a50eb0,0x11b6e770,0x1364f628]
+          parsed=[]
+          for i,line in enumerate(lines):
+              m=re.match(r'\s*([0-9a-fA-F]+):',line)
+              if m: parsed.append((int(m.group(1),16),i,line))
+          for target in targets:
+              hit=next(((n,i,l) for n,i,l in parsed if n==target),None)
+              out.write(f'\n===== pthread_create callsite 0x{target:x} =====\n')
+              if not hit:
+                  out.write('CALLSITE NOT FOUND in disassembly\n'); continue
+              _,idx,call=hit
+              out.write('Callsite: '+call+'\n')
+              lo=max(0,idx-55); hi=min(len(lines),idx+26)
+              for line in lines[lo:hi]: out.write(line+'\n')
+          out.write('\nLIMIT: static callsite context only. x2 may be prepared earlier, spilled, or passed through aliases; no start routine is asserted without complete dataflow evidence.\n')
+          out.close()
+          PY
+          cat "$OUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pthread-create-entrypoints
+          path: \${{ runner.temp }}/pthread-create-entrypoints.txt
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: thread-api-callers
