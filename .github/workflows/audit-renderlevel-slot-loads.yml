@@ -1,5 +1,5 @@
 name: Audit RenderLevel relocation-slot code references
-run-name: Trace loads of RenderLevel relocation slots
+run-name: Fast scan of RenderLevel relocation-slot loads
 
 on:
   workflow_dispatch:
@@ -26,71 +26,77 @@ jobs:
           curl --location --fail --retry 3 "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" --output "$RUNNER_TEMP/libminecraftpe.so"
           test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
           test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = "fe42af0577971740c92ff18cd32978ef4287d824"
-      - name: Scan executable code for exact relocation-slot loads
+      - name: Stream-scan ADRP and nearby LDR instructions
         run: |
           set -euo pipefail
           python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/renderlevel-slot-loads.txt"
           import struct, sys
           from capstone import Cs, CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN
           from capstone.arm64 import ARM64_OP_REG, ARM64_OP_IMM, ARM64_OP_MEM
-          data=open(sys.argv[1],'rb').read()
-          if data[:6] != b'\x7fELF\x02\x01': raise SystemExit("Expected ELF64 little-endian")
-          shoff=struct.unpack_from('<Q',data,40)[0]
-          shentsize,shnum,shstrndx=struct.unpack_from('<HHH',data,58)
-          shstr_off,shstr_size=struct.unpack_from('<QQ',data,shoff+shstrndx*shentsize+24)
-          shstr=data[shstr_off:shstr_off+shstr_size]
-          targets={0xe857d0:"RenderLevel wrapper",0xe85ef0:"RenderLevel caller"}
-          md=Cs(CS_ARCH_ARM64,CS_MODE_LITTLE_ENDIAN); md.detail=True
-          sections=[]
+          data = open(sys.argv[1], 'rb').read()
+          if data[:6] != b'\\x7fELF\\x02\\x01':
+              raise SystemExit("Expected ELF64 little-endian")
+          shoff = struct.unpack_from('<Q', data, 40)[0]
+          shentsize, shnum, shstrndx = struct.unpack_from('<HHH', data, 58)
+          shstr_off, shstr_size = struct.unpack_from('<QQ', data, shoff + shstrndx*shentsize + 24)
+          shstr = data[shstr_off:shstr_off+shstr_size]
+          targets = {0xe857d0: "RenderLevel wrapper", 0xe85ef0: "RenderLevel caller"}
+          lite = Cs(CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN)
+          detail = Cs(CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN); detail.detail = True
+          sections = []
           for n in range(shnum):
-              off=shoff+n*shentsize
-              name_idx,stype=struct.unpack_from('<II',data,off)
-              flags,addr,fo,sz=struct.unpack_from('<QQQQ',data,off+8)
-              if flags&4 and stype!=8 and sz:
-                  end=shstr.find(b'\0',name_idx)
-                  name=shstr[name_idx:end].decode('utf-8','replace')
-                  sections.append((name,addr,fo,sz))
-          total=0; matches=[]
-          decoded_sections=[]
-          for name,va,fo,sz in sections:
-              if sz%4: raise SystemExit(f"Unaligned executable section: {name}")
-              ins=list(md.disasm(data[fo:fo+sz],va))
-              total+=len(ins); decoded_sections.append((name,ins))
-              # LDR literal: target address is instruction PC + signed imm.
-              for i,x in enumerate(ins):
-                  if x.mnemonic.startswith('ldr') and len(x.operands)>=2 and x.operands[1].type==ARM64_OP_IMM:
-                      dest=x.address+x.operands[1].imm
-                      if dest in targets: matches.append((name,i,"LDR literal",dest))
-              # ADRP followed by an immediate load using the same base register.
-              for i,x in enumerate(ins):
-                  if x.mnemonic!='adrp' or len(x.operands)<2 or x.operands[1].type!=ARM64_OP_IMM: continue
-                  reg=x.operands[0].reg; page=x.operands[1].imm
-                  for j in range(i+1,min(i+7,len(ins))):
-                      y=ins[j]
-                      if y.mnemonic in ('bl','blr','b','br','ret'): break
-                      if y.mnemonic.startswith('ldr') and len(y.operands)>=2 and y.operands[1].type==ARM64_OP_MEM:
-                          mem=y.operands[1].mem
-                          if mem.base==reg:
-                              dest=page+mem.disp
-                              if dest in targets: matches.append((name,j,f"ADRP+{y.mnemonic}",dest))
-                      # Stop if destination base register is overwritten.
-                      if y.operands and y.operands[0].type==ARM64_OP_REG and y.operands[0].reg==reg and y.mnemonic not in ('ldr','ldur'):
+              off = shoff + n*shentsize
+              name_idx, stype = struct.unpack_from('<II', data, off)
+              flags, addr, fileoff, size = struct.unpack_from('<QQQQ', data, off+8)
+              if flags & 4 and stype != 8 and size:
+                  end = shstr.find(b'\\0', name_idx)
+                  name = shstr[name_idx:end].decode('utf-8', 'replace')
+                  sections.append((name, addr, fileoff, size))
+          total = 0
+          matches = []
+          for name, va, fileoff, size in sections:
+              if size % 4:
+                  raise SystemExit(f"Unaligned executable section: {name}")
+              code = data[fileoff:fileoff+size]
+              # disasm_lite streams tuples and avoids retaining millions of instruction objects.
+              for address, ins_size, mnemonic, op_str in lite.disasm_lite(code, va):
+                  total += 1
+                  if mnemonic != "adrp":
+                      continue
+                  parts = op_str.split(',')
+                  if len(parts) < 2:
+                      continue
+                  reg = parts[0].strip()
+                  try:
+                      page = int(parts[1].strip().lstrip('#'), 0)
+                  except ValueError:
+                      continue
+                  start = address - va
+                  window = code[start:start+28]
+                  for y in detail.disasm(window, address):
+                      if y.address == address:
+                          continue
+                      if y.mnemonic in ('bl', 'blr', 'b', 'br', 'ret'):
+                          break
+                      if y.mnemonic.startswith('ldr') and len(y.operands) >= 2 and y.operands[1].type == ARM64_OP_MEM:
+                          mem = y.operands[1].mem
+                          base_name = detail.reg_name(mem.base)
+                          dest = page + mem.disp
+                          if base_name == reg and dest in targets:
+                              matches.append((name, address, y.address, y.mnemonic, dest, window))
+                              break
+                      if y.operands and y.operands[0].type == ARM64_OP_REG and detail.reg_name(y.operands[0].reg) == reg and y.mnemonic not in ('ldr', 'ldur'):
                           break
           print("Exact target ELF SHA-256 and Build ID verified.")
-          print(f"Executable sections: {len(sections)}; decoded instructions: {total}")
+          print(f"Executable sections: {len(sections)}; streamed instructions: {total}")
           print("Targets: " + ", ".join(f"{a:#x}={b}" for a,b in targets.items()))
-          print(f"Exact slot-load candidates: {len(matches)}")
-          seen=set()
-          for name,index,kind,dest in matches:
-              key=(name,index,kind,dest)
-              if key in seen: continue
-              seen.add(key)
-              ins=next(v for n,v in decoded_sections if n==name)
-              print(f"\n===== {kind} to {dest:#x} ({targets[dest]}) in {name} =====")
-              for k in range(max(0,index-8),min(len(ins),index+10)):
-                  x=ins[k]; marker=" <== MATCH" if k==index else ""
+          print(f"ADRP+nearby-LDR exact slot candidates: {len(matches)}")
+          for name, adrp_addr, load_addr, mnemonic, dest, window in matches:
+              print(f"\\n===== {name}: ADRP {adrp_addr:#x} -> {mnemonic} {load_addr:#x} -> {dest:#x} ({targets[dest]}) =====")
+              for x in detail.disasm(window, adrp_addr):
+                  marker = " <== SLOT LOAD" if x.address == load_addr else ""
                   print(f"{x.address:016x}: {x.mnemonic} {x.op_str}{marker}")
-          print("\nLimit: only exact slot-address load patterns are detected. No match does not rule out indirect dispatch or MOVZ/MOVK-built addresses; matches need caller and object provenance.")
+          print("\\nLimit: this pass detects ADRP plus nearby LDR only. It does not detect literal loads or MOVZ/MOVK-built addresses; matches still need caller and object provenance.")
           PY
       - uses: actions/upload-artifact@v4
         with:
