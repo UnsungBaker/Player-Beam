@@ -1,0 +1,123 @@
+name: Audit RenderLevel relocation-slot MOVZ/MOVK references
+run-name: Scan MOVZ/MOVK-built RenderLevel slot addresses
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/audit-renderlevel-slot-movz-movk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Capstone
+        run: python3 -m pip install --user --break-system-packages capstone
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Scan MOVZ MOVK and immediate address construction
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/renderlevel-slot-movz-movk.txt"
+          import re, struct, sys
+          from capstone import Cs, CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN
+          from capstone.arm64 import ARM64_OP_IMM, ARM64_OP_MEM, ARM64_OP_REG
+          data = open(sys.argv[1], 'rb').read()
+          if data[:6] != bytes.fromhex("7f454c460201"):
+              raise SystemExit("Expected ELF64 little-endian")
+          shoff = struct.unpack_from('<Q', data, 40)[0]
+          shentsize, shnum, shstrndx = struct.unpack_from('<HHH', data, 58)
+          shstr_off, shstr_size = struct.unpack_from('<QQ', data, shoff + shstrndx*shentsize + 24)
+          shstr = data[shstr_off:shstr_off+shstr_size]
+          targets = {0xe857d0: "RenderLevel wrapper slot", 0xe85ef0: "RenderLevel caller slot"}
+          lite = Cs(CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN)
+          detail = Cs(CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN); detail.detail = True
+          sections = []
+          for n in range(shnum):
+              off = shoff + n*shentsize
+              name_idx, stype = struct.unpack_from('<II', data, off)
+              flags, addr, fileoff, size = struct.unpack_from('<QQQQ', data, off+8)
+              if flags & 4 and stype != 8 and size:
+                  end = shstr.find(bytes([0]), name_idx)
+                  name = shstr[name_idx:end].decode('utf-8', 'replace')
+                  sections.append((name, addr, fileoff, size))
+          total = 0
+          matches = []
+          for name, va, fileoff, size in sections:
+              if size % 4:
+                  raise SystemExit(f"Unaligned executable section: {name}")
+              code = data[fileoff:fileoff+size]
+              constants = {}
+              for address, ins_size, mnemonic, op_str in lite.disasm_lite(code, va):
+                  total += 1
+                  # Decode only instructions that can build or consume an address.
+                  if mnemonic not in ("movz", "movk", "movn", "add", "sub", "ldr", "ldur"):
+                      constants.clear()
+                      continue
+                  raw = code[address-va:address-va+4]
+                  ins = next(detail.disasm(raw, address), None)
+                  if not ins or not ins.operands:
+                      constants.clear()
+                      continue
+                  ops = ins.operands
+                  if mnemonic in ("movz", "movn", "movk") and len(ops) >= 2 and ops[0].type == ARM64_OP_REG and ops[1].type == ARM64_OP_IMM:
+                      dst = detail.reg_name(ops[0].reg)
+                      base = re.sub(r'^[wx]', '', dst)
+                      shift = ops[1].shift.value if ops[1].shift.type else 0
+                      imm = int(ops[1].imm) & 0xffff
+                      if mnemonic == "movz":
+                          constants[base] = (imm << shift) & 0xffffffffffffffff
+                      elif mnemonic == "movn":
+                          constants[base] = (~(imm << shift)) & 0xffffffffffffffff
+                      elif base in constants:
+                          mask = (0xffff << shift) & 0xffffffffffffffff
+                          constants[base] = (constants[base] & ~mask) | ((imm << shift) & mask)
+                      else:
+                          constants.pop(base, None)
+                      continue
+                  if mnemonic in ("add", "sub") and len(ops) >= 3 and ops[0].type == ARM64_OP_REG and ops[1].type == ARM64_OP_REG and ops[2].type == ARM64_OP_IMM:
+                      dst = re.sub(r'^[wx]', '', detail.reg_name(ops[0].reg))
+                      src = re.sub(r'^[wx]', '', detail.reg_name(ops[1].reg))
+                      if src in constants:
+                          delta = int(ops[2].imm)
+                          constants[dst] = (constants[src] + (delta if mnemonic == "add" else -delta)) & 0xffffffffffffffff
+                      else:
+                          constants.pop(dst, None)
+                      continue
+                  if mnemonic in ("ldr", "ldur") and len(ops) >= 2 and ops[1].type == ARM64_OP_MEM:
+                      mem = ops[1].mem
+                      base = re.sub(r'^[wx]', '', detail.reg_name(mem.base))
+                      if base in constants:
+                          dest = (constants[base] + mem.disp) & 0xffffffffffffffff
+                          if dest in targets:
+                              matches.append((name, address, mnemonic, dest, constants[base], ins.mnemonic, ins.op_str))
+                      # A load overwrites its destination register.
+                      if ops[0].type == ARM64_OP_REG:
+                          constants.pop(re.sub(r'^[wx]', '', detail.reg_name(ops[0].reg)), None)
+                      continue
+                  constants.clear()
+          print("Exact target ELF SHA-256 and Build ID verified.")
+          print(f"Executable sections: {len(sections)}; streamed instructions: {total}")
+          print("Targets: " + ", ".join(f"{a:#x}={b}" for a,b in targets.items()))
+          print(f"MOVZ/MOVK/MOVN + ADD/SUB exact slot-load candidates: {len(matches)}")
+          for name, address, mnemonic, dest, base, _, op_str in matches:
+              print(f"{name}: {address:#x}: {mnemonic} {op_str}; base={base:#x}, effective={dest:#x} ({targets[dest]})")
+          print("Limit: this conservative scan follows contiguous address-construction sequences only. It may miss values carried across unrelated instructions, register copies, or control-flow joins. A hit is a candidate and still needs surrounding disassembly and object provenance.")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renderlevel-slot-movz-movk
+          path: ${{ runner.temp }}/renderlevel-slot-movz-movk.txt
+          if-no-files-found: error
+          retention-days: 14
