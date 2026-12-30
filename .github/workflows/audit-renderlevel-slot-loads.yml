@@ -32,9 +32,9 @@ jobs:
           python3 - "$RUNNER_TEMP/libminecraftpe.so" <<'PY' | tee "$RUNNER_TEMP/renderlevel-slot-loads.txt"
           import struct, sys
           from capstone import Cs, CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN
-          from capstone.arm64 import ARM64_OP_REG, ARM64_OP_IMM, ARM64_OP_MEM
+          from capstone.arm64 import ARM64_OP_REG, ARM64_OP_MEM
           data = open(sys.argv[1], 'rb').read()
-          if data[:6] != b'\\x7fELF\\x02\\x01':
+          if data[:6] != bytes.fromhex("7f454c460201"):
               raise SystemExit("Expected ELF64 little-endian")
           shoff = struct.unpack_from('<Q', data, 40)[0]
           shentsize, shnum, shstrndx = struct.unpack_from('<HHH', data, 58)
@@ -49,7 +49,7 @@ jobs:
               name_idx, stype = struct.unpack_from('<II', data, off)
               flags, addr, fileoff, size = struct.unpack_from('<QQQQ', data, off+8)
               if flags & 4 and stype != 8 and size:
-                  end = shstr.find(b'\\0', name_idx)
+                  end = shstr.find(bytes([0]), name_idx)
                   name = shstr[name_idx:end].decode('utf-8', 'replace')
                   sections.append((name, addr, fileoff, size))
           total = 0
@@ -58,7 +58,6 @@ jobs:
               if size % 4:
                   raise SystemExit(f"Unaligned executable section: {name}")
               code = data[fileoff:fileoff+size]
-              # disasm_lite streams tuples and avoids retaining millions of instruction objects.
               for address, ins_size, mnemonic, op_str in lite.disasm_lite(code, va):
                   total += 1
                   if mnemonic != "adrp":
@@ -92,11 +91,11 @@ jobs:
           print("Targets: " + ", ".join(f"{a:#x}={b}" for a,b in targets.items()))
           print(f"ADRP+nearby-LDR exact slot candidates: {len(matches)}")
           for name, adrp_addr, load_addr, mnemonic, dest, window in matches:
-              print(f"\\n===== {name}: ADRP {adrp_addr:#x} -> {mnemonic} {load_addr:#x} -> {dest:#x} ({targets[dest]}) =====")
+              print(f"\n===== {name}: ADRP {adrp_addr:#x} -> {mnemonic} {load_addr:#x} -> {dest:#x} ({targets[dest]}) =====")
               for x in detail.disasm(window, adrp_addr):
                   marker = " <== SLOT LOAD" if x.address == load_addr else ""
                   print(f"{x.address:016x}: {x.mnemonic} {x.op_str}{marker}")
-          print("\\nLimit: this pass detects ADRP plus nearby LDR only. It does not detect literal loads or MOVZ/MOVK-built addresses; matches still need caller and object provenance.")
+          print("\nLimit: this pass detects ADRP plus nearby LDR only. It does not detect literal loads or MOVZ/MOVK-built addresses; matches still need caller and object provenance.")
           PY
       - uses: actions/upload-artifact@v4
         with:
