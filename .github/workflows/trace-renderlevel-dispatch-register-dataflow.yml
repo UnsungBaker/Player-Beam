@@ -1,6 +1,8 @@
 name: Trace RenderLevel Dispatch Register Dataflow
 run-name: Optimized ADRP-derived register trace for RenderLevel dispatch
 
+# Re-run after the latest RenderLevel slot-reference audit; this remains static-only.
+
 on:
   workflow_dispatch:
   push:
