@@ -60,6 +60,13 @@ jobs:
               code = data[fileoff:fileoff+size]
               for address, ins_size, mnemonic, op_str in lite.disasm_lite(code, va):
                   total += 1
+                  if mnemonic == "ldr":
+                      one = code[address-va:address-va+4]
+                      ins = next(detail.disasm(one, address), None)
+                      if ins and len(ins.operands) >= 2 and ins.operands[1].type == 2:
+                          literal = ins.operands[1].imm
+                          if literal in targets:
+                              matches.append((name, address, address, "LDR_LITERAL", literal, one))
                   if mnemonic != "adrp":
                       continue
                   parts = op_str.split(',')
@@ -89,13 +96,13 @@ jobs:
           print("Exact target ELF SHA-256 and Build ID verified.")
           print(f"Executable sections: {len(sections)}; streamed instructions: {total}")
           print("Targets: " + ", ".join(f"{a:#x}={b}" for a,b in targets.items()))
-          print(f"ADRP+nearby-LDR exact slot candidates: {len(matches)}")
+          print(f"ADRP+nearby-LDR and LDR-literal exact slot candidates: {len(matches)}")
           for name, adrp_addr, load_addr, mnemonic, dest, window in matches:
               print(f"\n===== {name}: ADRP {adrp_addr:#x} -> {mnemonic} {load_addr:#x} -> {dest:#x} ({targets[dest]}) =====")
               for x in detail.disasm(window, adrp_addr):
                   marker = " <== SLOT LOAD" if x.address == load_addr else ""
                   print(f"{x.address:016x}: {x.mnemonic} {x.op_str}{marker}")
-          print("\nLimit: this pass detects ADRP plus nearby LDR only. It does not detect literal loads or MOVZ/MOVK-built addresses; matches still need caller and object provenance.")
+          print("\nLimit: this pass detects ADRP plus nearby LDR and direct LDR-literal references. It does not detect MOVZ/MOVK-built addresses; matches still need caller and object provenance.")
           PY
       - uses: actions/upload-artifact@v4
         with:
