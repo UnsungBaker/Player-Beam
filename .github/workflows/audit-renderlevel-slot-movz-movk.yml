@@ -62,8 +62,16 @@ jobs:
               for address, ins_size, mnemonic, op_str in lite.disasm_lite(code, va):
                   total += 1
                   # Decode only instructions that can build or consume an address.
-                  if mnemonic not in ("movz", "movk", "movn", "add", "sub", "ldr", "ldur"):
-                      constants.clear()
+                  if mnemonic not in ("mov", "movz", "movk", "movn", "add", "sub", "ldr", "ldur"):
+                      # Preserve constants across instructions that do not overwrite them.
+                      ins = next(detail.disasm(code[address-va:address-va+4], address), None)
+                      if ins:
+                          try:
+                              _, written = ins.regs_access()
+                              for reg in written:
+                                  constants.pop(re.sub(r'^[wx]', '', detail.reg_name(reg)), None)
+                          except Exception:
+                              constants.clear()
                       continue
                   raw = code[address-va:address-va+4]
                   ins = next(detail.disasm(raw, address), None)
@@ -71,6 +79,14 @@ jobs:
                       constants.clear()
                       continue
                   ops = ins.operands
+                  if mnemonic == "mov" and len(ops) >= 2 and ops[0].type == ARM64_OP_REG and ops[1].type == ARM64_OP_REG:
+                      dst = re.sub(r'^[wx]', '', detail.reg_name(ops[0].reg))
+                      src = re.sub(r'^[wx]', '', detail.reg_name(ops[1].reg))
+                      if src in constants:
+                          constants[dst] = constants[src]
+                      else:
+                          constants.pop(dst, None)
+                      continue
                   if mnemonic in ("movz", "movn", "movk") and len(ops) >= 2 and ops[0].type == ARM64_OP_REG and ops[1].type == ARM64_OP_IMM:
                       dst = detail.reg_name(ops[0].reg)
                       base = re.sub(r'^[wx]', '', dst)
