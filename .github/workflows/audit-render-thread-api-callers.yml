@@ -101,6 +101,24 @@ jobs:
                   print(f"  0x{site:x} FDE={owner}{relation}")
           print("\\nCaution: same FDE or imported API usage is correlation only; it does not prove runtime thread identity.")
           PY
+      - name: Trace direct caller ancestry for render and EGL functions
+        run: |
+          set -euo pipefail
+          BIN="$RUNNER_TEMP/libminecraftpe.so"
+          for RANGE in \
+            0x92acfac:0x92ad68c \
+            0x135f1668:0x135f632c \
+            0x135f9cc4:0x135fa1d8 \
+            0x135fb81c:0x135fb8d8 \
+            0x135fb958:0x135fba84 \
+            0x135f99e0:0x135f9c60; do
+            START="${RANGE%%:*}"
+            END="${RANGE##*:}"
+            echo "===== FDE $START .. $END ====="
+            llvm-objdump -d --print-imm-hex --start-address="$START" --stop-address="$END" "$BIN"
+          done
+          echo "===== Direct callers of FDE entry addresses ====="
+          llvm-objdump -d --print-imm-hex "$BIN" | grep -E 'bl[[:space:]]+0x0*(92acfac|135f1668|135f9cc4|135fb81c|135fb958|135f99e0)([[:space:]]|$)' || true
       - uses: actions/upload-artifact@v4
         with:
           name: thread-api-callers
