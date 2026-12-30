@@ -195,28 +195,28 @@ jobs:
                                   check=True, text=True, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL).stdout
           fdes = []
-          for block in re.split(r"(?=^\\s*[0-9a-fA-F]+ .*?FDE )", frames, flags=re.M):
-              m = re.search(r"pc=([0-9a-fA-F]+)\\.\\.([0-9a-fA-F]+)", block)
+          for block in re.split(r"(?=^\s*[0-9a-fA-F]+ .*?FDE )", frames, flags=re.M):
+              m = re.search(r"pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)", block)
               if m: fdes.append((int(m.group(1),16), int(m.group(2),16)))
           def owner(addr):
               return next(((a,b) for a,b in fdes if a <= addr < b), None)
           parsed = []
           for i, line in enumerate(lines):
-              m = re.match(r"\\s*([0-9a-fA-F]+):", line)
+              m = re.match(r"\s*([0-9a-fA-F]+):", line)
               if m: parsed.append((int(m.group(1),16), i, line))
           target = 0x11b6e708
           hits = []
           for i, line in enumerate(lines):
-              m = re.match(r"\\s*([0-9a-fA-F]+):.*?\\bbl\\s+0x0*([0-9a-fA-F]+)", line, re.I)
+              m = re.match(r"\s*([0-9a-fA-F]+):.*?\bbl\s+0x0*([0-9a-fA-F]+)", line, re.I)
               if m and int(m.group(2),16) == target:
                   hits.append((int(m.group(1),16), i))
           with open(output, "w") as out:
-              out.write(f"pthread wrapper entry=0x{target:x}; direct BL callers={len(hits)}\\n")
+              out.write(f"pthread wrapper entry=0x{target:x}; direct BL callers={len(hits)}\n")
               for site, idx in hits:
-                  out.write(f"\\n===== caller 0x{site:x}; FDE={owner(site)} =====\\n")
+                  out.write(f"\n===== caller 0x{site:x}; FDE={owner(site)} =====\n")
                   for line in lines[max(0,idx-90):min(len(lines),idx+35)]:
-                      out.write(line+"\\n")
-              out.write("\\nLIMIT: direct-call context does not resolve indirect callers or prove runtime thread identity.\\n")
+                      out.write(line+"\n")
+              out.write("\nLIMIT: direct-call context does not resolve indirect callers or prove runtime thread identity.\n")
           PY
           cat "$OUT"
       - uses: actions/upload-artifact@v4
