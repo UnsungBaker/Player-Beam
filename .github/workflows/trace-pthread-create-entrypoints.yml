@@ -1,0 +1,66 @@
+name: Trace pthread_create Start Routines
+run-name: Trace thread entrypoints in target Bedrock ELF
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - prototype/player-boxes
+    paths:
+      - ".github/workflows/trace-pthread-create-entrypoints.yml"
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LLVM tools
+        run: |
+          if ! command -v llvm-objdump >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y llvm
+          fi
+      - name: Download and verify exact target ELF
+        run: |
+          set -euo pipefail
+          curl --location --fail --retry 3 \
+            "https://github.com/UnsungBaker/Player-Beam/releases/download/binary-test3/libminecraftpe.so" \
+            --output "$RUNNER_TEMP/libminecraftpe.so"
+          test "$(sha256sum "$RUNNER_TEMP/libminecraftpe.so" | awk '{print $1}')" = \
+            "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329"
+          test "$(readelf -n "$RUNNER_TEMP/libminecraftpe.so" | awk '/Build ID:/ {print $3; exit}')" = \
+            "fe42af0577971740c92ff18cd32978ef4287d824"
+      - name: Dump pthread_create caller FDEs
+        run: |
+          set -euo pipefail
+          BIN="$RUNNER_TEMP/libminecraftpe.so"
+          OUT="$RUNNER_TEMP/pthread-create-entrypoints.txt"
+          {
+            echo "Exact target ELF verified by SHA-256 and Build ID."
+            for RANGE in \
+              0xecf6f1c:0xecf6f360 \
+              0xecf7540:0xecf843c \
+              0x11a4b9a0:0x11a4bd84 \
+              0x11a50a64:0x11a51398 \
+              0x11b6e748:0x11b6e7dc \
+              0x1364f59c:0x1364f72c; do
+              START="\${RANGE%%:*}"
+              END="\${RANGE##*:}"
+              echo
+              echo "===== FDE $START .. $END ====="
+              llvm-objdump -d --print-imm-hex --start-address="$START" --stop-address="$END" "$BIN"
+            done
+            echo
+            echo "===== Direct callers of known pthread_create caller FDE entries ====="
+            llvm-objdump -d --print-imm-hex "$BIN" | grep -E 'bl[[:space:]]+0x0*(ecf6f1c|ecf7540|11a4b9a0|11a50a64|11b6e748|1364f59c)([[:space:]]|$)' || true
+            echo
+            echo "===== Direct BL calls to pthread_create PLT 0x137db860 ====="
+            llvm-objdump -d --print-imm-hex "$BIN" | grep -E 'bl[[:space:]]+0x0*137db860([[:space:]]|$)' || true
+          } | tee "$OUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pthread-create-entrypoints
+          path: \${{ runner.temp }}/pthread-create-entrypoints.txt
+          if-no-files-found: error
+          retention-days: 7
