@@ -2,6 +2,7 @@ name: Audit Render Thread API Callers
 run-name: Map pthread and EGL calls against RenderLevel callers
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - prototype/player-boxes
