@@ -98,6 +98,8 @@ jobs:
           md=Cs(CS_ARCH_ARM64,CS_MODE_LITTLE_ENDIAN)
           md.detail=True
           md.skipdata=True
+          # Capstone register IDs differ from raw AArch64 Rd numbers.
+          reg_ids={md.reg_name(r):r for r in range(1,400)}
           results=[]
           for (fs,fe,vaddr,foff,size),group_roots in groups.items():
               cs=max(fs,vaddr)
@@ -105,7 +107,9 @@ jobs:
               if ce<=cs: continue
               blob=data[foff+(cs-vaddr):foff+(ce-vaddr)]
               insns=list(md.disasm(blob,cs))
-              for pc,reg in group_roots:
+              for pc,raw_reg in group_roots:
+                  reg=reg_ids.get(f'x{raw_reg}')
+                  if reg is None: continue
                   tracked={reg:0}
                   trace=[]
                   for ins in insns:
