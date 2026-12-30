@@ -153,6 +153,40 @@ jobs:
           path: ${{ runner.temp }}/pthread-create-entrypoints.txt
           if-no-files-found: error
           retention-days: 14
+      - name: Inspect pthread start-routine bodies
+        run: |
+          set -euo pipefail
+          BIN="$RUNNER_TEMP/libminecraftpe.so"
+          OUT="$RUNNER_TEMP/pthread-start-routines.txt"
+          llvm-objdump -d --print-imm-hex "$BIN" > "$RUNNER_TEMP/full-disassembly.txt"
+          python3 - "$RUNNER_TEMP/full-disassembly.txt" "$OUT" <<'PY'
+          import re,sys
+          lines=open(sys.argv[1],errors='replace').read().splitlines()
+          targets=[0xed1a4dc,0xed0ede4,0x11a687ac,0x11a5ffac,0x13658958]
+          parsed=[]
+          for i,l in enumerate(lines):
+              m=re.match(r'\s*([0-9a-fA-F]+):',l)
+              if m: parsed.append((int(m.group(1),16),i,l))
+          with open(sys.argv[2],'w') as out:
+              for t in targets:
+                  hit=next(((a,i,l) for a,i,l in parsed if a==t),None)
+                  out.write(f'\n===== start routine candidate 0x{t:x} =====\n')
+                  if not hit:
+                      out.write('NOT FOUND\n'); continue
+                  _,i,l=hit
+                  out.write(l+'\n')
+                  # Show 100 following decoded instructions; function boundary must be
+                  # checked against unwind/FDE data before assigning a full prototype.
+                  for x in lines[i+1:i+101]: out.write(x+'\n')
+              out.write('\nLIMIT: entrypoint disassembly alone does not establish thread purpose or render ownership.\n')
+          PY
+          cat "$OUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pthread-start-routines
+          path: \${{ runner.temp }}/pthread-start-routines.txt
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: thread-api-callers
