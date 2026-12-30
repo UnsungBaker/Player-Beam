@@ -169,7 +169,7 @@ jobs:
               o=phoff+n*ents; typ,flags=struct.unpack_from('<II',data,o)
               if typ==1 and flags&1:
                   po,pv,_,sz=struct.unpack_from('<QQQQ',data,o+8); segs.append((pv,po,sz))
-          ranges=[(0x92c7fc0,0x92c9410,0x92c8b9c,'x24'),(0x92ec2f8,0x92ec638,0x92ec3e8,'x23')]
+          ranges=[(0x92c7fc0,0x92c9410,0x92c8b9c,'x24'),(0x92ec2f8,0x92ec638,0x92ec3e8,'x23'),(0x92c4054,0x92c42f8,0x92c40a8,'x9')]
           md=Cs(CS_ARCH_ARM64,CS_MODE_LITTLE_ENDIAN); md.detail=True
           print('\\n===== Full candidate FDE disassembly / tracked-register writes =====')
           for start,end,root,regname in ranges:
@@ -181,7 +181,7 @@ jobs:
                       for ins in md.disasm(blob,start):
                           try: _,writes=ins.regs_access()
                           except Exception: writes=[]
-                          names=[ins.reg_name(r) for r in writes if ins.reg_name(r) in ('x23','w23','x24','w24')]
+                          names=[ins.reg_name(r) for r in writes if ins.reg_name(r) in ('x23','w23','x24','w24','x9','w9')]
                           tag=' <== ADRP root' if ins.address==root else ''
                           if names: tag+=' <== writes '+','.join(names)
                           print(f'0x{ins.address:x}: {ins.mnemonic} {ins.op_str}{tag}')
