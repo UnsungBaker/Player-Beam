@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           BIN="$RUNNER_TEMP/libminecraftpe.so"
-          OUT="$RUNNER_TEMP/pthread-create-entrypoints.txt"
+          OUT="$GITHUB_WORKSPACE/pthread-create-entrypoints.txt"
           {
             echo "Exact target ELF verified by SHA-256 and Build ID."
             for RANGE in \
@@ -61,6 +61,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: pthread-create-entrypoints
-          path: \${{ runner.temp }}/pthread-create-entrypoints.txt
+          path: pthread-create-entrypoints.txt
           if-no-files-found: error
           retention-days: 7
