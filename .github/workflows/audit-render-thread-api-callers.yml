@@ -37,7 +37,7 @@ jobs:
           data = open(binary, "rb").read()
           target = 0x092acc8c
           page = target & ~0xfff
-          if data[:4] != b"\\x7fELF" or data[4] != 2 or data[5] != 1:
+          if data[:4] != bytes((0x7f, 0x45, 0x4c, 0x46)) or data[4] != 2 or data[5] != 1:
               raise SystemExit("Expected little-endian ELF64")
           phoff = struct.unpack_from("<Q", data, 32)[0]
           phentsize, phnum = struct.unpack_from("<HH", data, 54)
@@ -49,7 +49,7 @@ jobs:
               if p_type == 1 and (p_flags & 1):
                   segments.append((p_offset, p_vaddr, p_filesz))
           with open(output, "w") as out:
-              out.write(f"Exact ELF verified; target=0x{target:x}; page=0x{page:x}\\n")
+              out.write(f"Exact ELF verified; target=0x{target:x}; page=0x{page:x}\n")
               for width, needle in ((8, struct.pack("<Q", target)), (4, struct.pack("<I", target)),
                                     (8, struct.pack("<Q", page)), (4, struct.pack("<I", page))):
                   hits=[]; start=0
@@ -57,9 +57,9 @@ jobs:
                       pos=data.find(needle, start)
                       if pos < 0: break
                       hits.append(pos); start=pos+1
-                  out.write(f"\\nraw {width*8}-bit pattern {needle.hex()}: {len(hits)} occurrences\\n")
+                  out.write(f"\nraw {width*8}-bit pattern {needle.hex()}: {len(hits)} occurrences\n")
                   for pos in hits[:200]:
-                      out.write(f"  file_offset=0x{pos:x} bytes={data[pos:pos+16].hex()}\\n")
+                      out.write(f"  file_offset=0x{pos:x} bytes={data[pos:pos+16].hex()}\n")
               adrp_hits=[]
               for fileoff, vaddr, size in segments:
                   for pos in range(fileoff, fileoff+size-3, 4):
@@ -73,10 +73,10 @@ jobs:
                       dest=((pc & ~0xfff)+(imm << 12)) & 0xffffffffffffffff
                       if dest == page:
                           adrp_hits.append((pc, insn, insn & 31))
-              out.write(f"\\nADRP instructions targeting page 0x{page:x}: {len(adrp_hits)}\\n")
+              out.write(f"\nADRP instructions targeting page 0x{page:x}: {len(adrp_hits)}\n")
               for pc, insn, rd in adrp_hits[:500]:
-                  out.write(f"  VA=0x{pc:x} instruction=0x{insn:08x} destination=x{rd}\\n")
-              out.write("\\nLIMIT: raw pointer/page references are candidates only. They do not prove a vtable, object owner, dispatch path, or thread identity. Validate relocations and surrounding instructions for each hit.\\n")
+                  out.write(f"  VA=0x{pc:x} instruction=0x{insn:08x} destination=x{rd}\n")
+              out.write("\nLIMIT: raw pointer/page references are candidates only. They do not prove a vtable, object owner, dispatch path, or thread identity. Validate relocations and surrounding instructions for each hit.\n")
           PY
           cat "$RUNNER_TEMP/renderlevel-indirect-references.txt"
       - uses: actions/upload-artifact@v4
