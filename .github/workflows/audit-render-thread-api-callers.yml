@@ -231,6 +231,55 @@ jobs:
           path: \${{ runner.temp }}/pthread-start-routines.txt
           if-no-files-found: error
           retention-days: 14
+      - name: Inspect network workers and RenderLevel wrapper ancestry
+        run: |
+          set -euo pipefail
+          BIN="$RUNNER_TEMP/libminecraftpe.so"
+          OUT="$RUNNER_TEMP/render-thread-next-targets.txt"
+          llvm-objdump -d --print-imm-hex "$BIN" > "$RUNNER_TEMP/full-disassembly.txt"
+          python3 - "$BIN" "$RUNNER_TEMP/full-disassembly.txt" "$OUT" <<'PY'
+          import re, subprocess, sys
+          binary, disasm, output = sys.argv[1:]
+          lines=open(disasm,errors="replace").read().splitlines()
+          frame_text=subprocess.run(["readelf","--debug-dump=frames",binary],check=True,text=True,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL).stdout
+          frames=[]
+          for block in re.split(r"(?=^\s*[0-9a-fA-F]+ .*?FDE )",frame_text,flags=re.M):
+              m=re.search(r"pc=([0-9a-fA-F]+)\.\.([0-9a-fA-F]+)",block)
+              if m: frames.append((int(m.group(1),16),int(m.group(2),16)))
+          def fde(addr): return next(((a,b) for a,b in frames if a<=addr<b),None)
+          parsed=[]
+          for i,line in enumerate(lines):
+              m=re.match(r"\s*([0-9a-fA-F]+):",line)
+              if m: parsed.append((int(m.group(1),16),i,line))
+          targets=[0x11b66eec,0x11b68940,0x92acc8c,0x92acfac]
+          with open(output,"w") as out:
+              for target in targets:
+                  owner=fde(target)
+                  out.write(f"\n===== target 0x{target:x}; FDE={owner} =====\n")
+                  if owner:
+                      a,b=owner
+                      out.write(f"FDE body [{a:#x}, {b:#x})\n")
+                      for addr,i,line in parsed:
+                          if a<=addr<b: out.write(line+"\n")
+                  else: out.write("No FDE found\n")
+              for target in [0x92acc8c,0x92acfac]:
+                  hits=[]
+                  for addr,i,line in parsed:
+                      m=re.search(r"\bbl\s+0x0*([0-9a-fA-F]+)",line,re.I)
+                      if m and int(m.group(1),16)==target: hits.append((addr,i))
+                  out.write(f"\n===== direct BL callers of 0x{target:x}: {len(hits)} =====\n")
+                  for addr,i in hits:
+                      out.write(f"caller 0x{addr:x}; FDE={fde(addr)}\n")
+                      for x in lines[max(0,i-45):min(len(lines),i+18)]: out.write(x+"\n")
+              out.write("\nLIMIT: static ancestry and disassembly do not prove runtime thread identity; inspect only as candidate elimination.\n")
+          PY
+          cat "$OUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: render-thread-next-targets
+          path: $RUNNER_TEMP/render-thread-next-targets.txt
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: thread-api-callers
