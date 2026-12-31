@@ -286,3 +286,51 @@ jobs:
           path: ${{ runner.temp }}/thread-api-callers.txt
           if-no-files-found: error
           retention-days: 7
+
+      - name: Trace indirect references to RenderLevel wrapper
+        run: |
+          set -euo pipefail
+          BIN="$RUNNER_TEMP/libminecraftpe.so"
+          OUT="$RUNNER_TEMP/renderlevel-indirect-references.txt"
+          llvm-objdump -d --print-imm-hex "$BIN" > "$RUNNER_TEMP/full-disassembly.txt"
+          python3 - "$BIN" "$RUNNER_TEMP/full-disassembly.txt" "$OUT" <<'PY'
+          import re, struct, sys
+          binary, disasm, output = sys.argv[1:]
+          data = open(binary, "rb").read()
+          target = 0x092acc8c
+          page = target & ~0xfff
+          patterns = {
+              "u64_function_pointer": struct.pack("<Q", target),
+              "u32_function_address": struct.pack("<I", target),
+              "u64_page": struct.pack("<Q", page),
+              "u32_page": struct.pack("<I", page),
+          }
+          with open(output, "w") as out:
+              out.write(f"Exact ELF bytes scanned; target=0x{target:x}; page=0x{page:x}\n")
+              for label, needle in patterns.items():
+                  hits=[]; start=0
+                  while True:
+                      pos=data.find(needle,start)
+                      if pos<0: break
+                      hits.append(pos); start=pos+1
+                  out.write(f"\\n{label}: {len(hits)} raw occurrences\\n")
+                  for pos in hits[:250]: out.write(f"  file_offset=0x{pos:x} bytes={data[pos:pos+16].hex()}\\n")
+              lines=open(disasm,errors="replace").read().splitlines()
+              matches=[]
+              for i,line in enumerate(lines):
+                  low=line.lower()
+                  # ADR/ADRP immediate references to the wrapper or its containing page.
+                  if re.search(r"\\badrp?\\s+x[0-9]+,\\s*0x0*(?:92acc8c|92acc000)",low):
+                      matches.append(i)
+              out.write(f"\\nADRP/ADR operand matches: {len(matches)}\\n")
+              for i in matches:
+                  out.write("\\n".join(lines[max(0,i-5):min(len(lines),i+12)])+"\\n")
+              out.write("\\nLIMIT: raw pointer/address matches and page references are candidate xrefs only. They do not establish a vtable, object owner, dispatch path, or thread identity. Every candidate needs relocation and surrounding-code validation.\\n")
+          PY
+          cat "$OUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renderlevel-indirect-references
+          path: ${{ runner.temp }}/renderlevel-indirect-references.txt
+          if-no-files-found: error
+          retention-days: 14
