@@ -162,7 +162,7 @@ jobs:
           python3 - "$RUNNER_TEMP/full-disassembly.txt" "$OUT" <<'PY'
           import re,sys
           lines=open(sys.argv[1],errors='replace').read().splitlines()
-          targets=[0xed1a4dc,0xed0ede4,0x11a687ac,0x11a5ffac,0x13658958]
+          targets=[0xed1a4dc,0xed0ede4,0x11a687ac,0x11a5ffac,0x13658958,0x11b66eec,0x11b68940]
           parsed=[]
           for i,l in enumerate(lines):
               m=re.match(r'\s*([0-9a-fA-F]+):',l)
