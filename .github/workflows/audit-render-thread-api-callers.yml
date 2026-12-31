@@ -228,7 +228,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: pthread-start-routines
-          path: \${{ runner.temp }}/pthread-start-routines.txt
+          path: ${{ runner.temp }}/pthread-start-routines.txt
           if-no-files-found: error
           retention-days: 14
       - name: Inspect network workers and RenderLevel wrapper ancestry
@@ -277,7 +277,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: render-thread-next-targets
-          path: $RUNNER_TEMP/render-thread-next-targets.txt
+          path: ${{ runner.temp }}/render-thread-next-targets.txt
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@v4
