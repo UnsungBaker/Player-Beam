@@ -29,7 +29,7 @@ jobs:
           curl -L --fail "$LIB_URL" -o "${{ runner.temp }}/libminecraftpe.so"
           echo "7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329  ${{ runner.temp }}/libminecraftpe.so" | sha256sum -c -
 
-      - name: Trace ADRP, ADD and indirect calls through wrapper slot
+      - name: Trace wrapper slot users (streaming)
         run: |
           cat > "${{ runner.temp }}/trace.py" <<'PY'
           from elftools.elf.elffile import ELFFile
@@ -38,76 +38,65 @@ jobs:
           import os
 
           path = os.path.join(os.environ["RUNNER_TEMP"], "libminecraftpe.so")
-          target_page = 0x13ad0000
-          slot = 0x13ad0080
-          wrapper = 0x092acc8c
+          target_page, slot, wrapper = 0x13ad0000, 0x13ad0080, 0x092acc8c
           md = Cs(CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN)
           md.detail = True
-          hits = []
+          hits, roots = [], 0
+
+          def trace_window(root, first, iterator):
+              global hits
+              regs = {first.reg_name(first.operands[0].reg): target_page}
+              lines = []
+              for cur in iterator:
+                  if len(lines) >= 24 or cur.address != (first.address + 4 * (len(lines) + 1)):
+                      break
+                  ops = cur.operands
+                  lines.append(f"0x{cur.address:x}: {cur.mnemonic} {cur.op_str}")
+                  if cur.id in (ARM64_INS_ADD, ARM64_INS_SUB) and len(ops) >= 3 and ops[0].type == ARM64_OP_REG and ops[1].type == ARM64_OP_REG and ops[2].type == ARM64_OP_IMM:
+                      dst, src = cur.reg_name(ops[0].reg), cur.reg_name(ops[1].reg)
+                      if src in regs:
+                          val = regs[src] + (ops[2].imm if cur.id == ARM64_INS_ADD else -ops[2].imm)
+                          regs[dst] = val
+                          if val == slot: hits.append(("ADDRESS_SLOT", root, cur.address, list(lines)))
+                  elif cur.id == ARM64_INS_MOV and len(ops) >= 2 and ops[0].type == ARM64_OP_REG and ops[1].type == ARM64_OP_REG:
+                      dst, src = cur.reg_name(ops[0].reg), cur.reg_name(ops[1].reg)
+                      if src in regs: regs[dst] = regs[src]
+                  elif cur.id == ARM64_INS_LDR and len(ops) >= 2 and ops[0].type == ARM64_OP_REG and ops[1].type == ARM64_OP_MEM:
+                      dst = cur.reg_name(ops[0].reg)
+                      mem = ops[1].mem
+                      base = cur.reg_name(mem.base) if mem.base else ""
+                      if regs.get(base, -1) + mem.disp == slot:
+                          regs[dst] = wrapper
+                          hits.append(("LOAD_WRAPPER_SLOT", root, cur.address, list(lines)))
+                  elif cur.id in (ARM64_INS_BLR, ARM64_INS_BR) and ops and ops[0].type == ARM64_OP_REG:
+                      if regs.get(cur.reg_name(ops[0].reg)) == wrapper:
+                          hits.append(("INDIRECT_CALL_WRAPPER", root, cur.address, list(lines)))
+                  if cur.id in (ARM64_INS_RET, ARM64_INS_BR): break
+                  if cur.id in (ARM64_INS_BL, ARM64_INS_BLR):
+                      regs = {k:v for k,v in regs.items() if k.startswith("x") and k not in {f"x{i}" for i in range(18)}}
+
           with open(path, "rb") as f:
               elf = ELFFile(f)
-              print("ELF machine:", elf.header["e_machine"])
-              print("Target slot:", hex(slot), "wrapper:", hex(wrapper))
+              print("ELF:", elf.header["e_machine"], "slot:", hex(slot), "wrapper:", hex(wrapper))
               for sec in elf.iter_sections():
                   if not (sec["sh_flags"] & 0x4) or sec["sh_type"] == "SHT_NOBITS":
                       continue
-                  data = sec.data()
-                  base = sec["sh_addr"]
-                  insns = list(md.disasm(data, base))
-                  for i, ins in enumerate(insns):
-                      if ins.id != ARM64_INS_ADRP or len(ins.operands) < 2:
-                          continue
-                      rd = ins.reg_name(ins.operands[0].reg)
-                      page = ins.operands[1].imm
-                      if page != target_page:
-                          continue
-                      regs = {rd: page}
-                      lines = []
-                      for j in range(i + 1, min(i + 25, len(insns))):
-                          cur = insns[j]
-                          if cur.address != insns[j-1].address + 4:
-                              break
-                          ops = cur.operands
-                          line = f"0x{cur.address:x}: {cur.mnemonic} {cur.op_str}"
-                          lines.append(line)
-                          if cur.id in (ARM64_INS_ADD, ARM64_INS_SUB) and len(ops) >= 3 and ops[0].type == ARM64_OP_REG and ops[1].type == ARM64_OP_REG and ops[2].type == ARM64_OP_IMM:
-                              dst, src = cur.reg_name(ops[0].reg), cur.reg_name(ops[1].reg)
-                              if src in regs:
-                                  val = regs[src] + (ops[2].imm if cur.id == ARM64_INS_ADD else -ops[2].imm)
-                                  regs[dst] = val
-                                  if val == slot:
-                                      hits.append(("ADDRESS_SLOT", ins.address, cur.address, list(lines)))
-                          elif cur.id == ARM64_INS_MOV and len(ops) >= 2 and ops[0].type == ARM64_OP_REG and ops[1].type == ARM64_OP_REG:
-                              dst, src = cur.reg_name(ops[0].reg), cur.reg_name(ops[1].reg)
-                              if src in regs: regs[dst] = regs[src]
-                          elif cur.id == ARM64_INS_LDR and len(ops) >= 2 and ops[0].type == ARM64_OP_REG and ops[1].type == ARM64_OP_MEM:
-                              dst = cur.reg_name(ops[0].reg)
-                              mem = ops[1].mem
-                              br = cur.reg_name(mem.base) if mem.base else ""
-                              addr = regs.get(br)
-                              if addr is not None and addr + mem.disp == slot:
-                                  regs[dst] = wrapper
-                                  hits.append(("LOAD_WRAPPER_SLOT", ins.address, cur.address, list(lines)))
-                          elif cur.id in (ARM64_INS_BLR, ARM64_INS_BR) and ops and ops[0].type == ARM64_OP_REG:
-                              reg = cur.reg_name(ops[0].reg)
-                              if regs.get(reg) == wrapper:
-                                  hits.append(("INDIRECT_CALL_WRAPPER", ins.address, cur.address, list(lines)))
-                          if cur.id in (ARM64_INS_RET, ARM64_INS_BR): 
-                              if cur.id == ARM64_INS_BR: break
-                          if cur.id in (ARM64_INS_BL, ARM64_INS_BLR):
-                              regs = {k:v for k,v in regs.items() if k.startswith("x") and k not in ("x0","x1","x2","x3","x4","x5","x6","x7","x8","x9","x10","x11","x12","x13","x14","x15","x16","x17")}
-          print("Candidate traces:", len(hits))
-          for kind, root, at, lines in hits:
-              print("\n", kind, "ADRP root", hex(root), "event", hex(at))
-              for line in lines: print(line)
-          print("\nLIMITS: bounded 24-instruction local trace; register aliases and pointer chains may be missed. A hit is not proof of object ownership or render-thread identity.")
-          with open(os.path.join(os.environ["RUNNER_TEMP"], "wrapper-slot-users.txt"), "w") as out:
-              out.write(f"slot={slot:#x} wrapper={wrapper:#x}\n")
-              out.write(f"candidate_traces={len(hits)}\n")
+                  data, base = sec.data(), sec["sh_addr"]
+                  iterator = iter(md.disasm(data, base))
+                  for ins in iterator:
+                      if ins.id == ARM64_INS_ADRP and len(ins.operands) >= 2 and ins.operands[1].imm == target_page:
+                          roots += 1
+                          # Consume only the small window after each matching ADRP; avoids retaining millions of instructions.
+                          trace_window(ins.address, ins, iterator)
+          out = os.path.join(os.environ["RUNNER_TEMP"], "wrapper-slot-users.txt")
+          with open(out, "w") as fp:
+              fp.write(f"target_page={target_page:#x} slot={slot:#x} wrapper={wrapper:#x}\n")
+              fp.write(f"ADRP_roots={roots} candidate_traces={len(hits)}\n")
               for kind, root, at, lines in hits:
-                  out.write(f"\n{kind} root={root:#x} event={at:#x}\n")
-                  out.write("\n".join(lines) + "\n")
-              out.write("\nLIMITS: bounded local trace; not proof of ownership or thread identity.\n")
+                  fp.write(f"\n{kind} root={root:#x} event={at:#x}\n" + "\n".join(lines) + "\n")
+              fp.write("\nLIMITS: bounded local register trace; no proof of object ownership or render-thread identity.\n")
+          print("ADRP roots:", roots, "candidate traces:", len(hits))
+          print("Output:", out)
           PY
           python3 "${{ runner.temp }}/trace.py" | tee "${{ runner.temp }}/trace-console.txt"
 
