@@ -79,6 +79,43 @@ jobs:
               out.write("\nLIMIT: raw pointer/page references are candidates only. They do not prove a vtable, object owner, dispatch path, or thread identity. Validate relocations and surrounding instructions for each hit.\n")
           PY
           cat "$RUNNER_TEMP/renderlevel-indirect-references.txt"
+      - name: Map the unique pointer hit to ELF sections and relocations
+        run: |
+          set -euo pipefail
+          BIN="$RUNNER_TEMP/libminecraftpe.so"
+          python3 - "$BIN" <<'PY'
+          import struct, sys
+          d=open(sys.argv[1],"rb").read()
+          pos=0xe857d0
+          phoff=struct.unpack_from("<Q",d,32)[0]
+          phentsize,phnum=struct.unpack_from("<HH",d,54)
+          print(f"Pointer hit file offset: 0x{pos:x}")
+          for i in range(phnum):
+              o=phoff+i*phentsize
+              typ,flags=struct.unpack_from("<II",d,o)
+              po,pv,_,fs=struct.unpack_from("<QQQQ",d,o+8)
+              if typ==1 and po<=pos<po+fs:
+                  va=pv+(pos-po)
+                  print(f"PT_LOAD flags=0x{flags:x} file=0x{po:x} VA=0x{pv:x} size=0x{fs:x}")
+                  print(f"Mapped pointer VA: 0x{va:x}")
+          shoff=struct.unpack_from("<Q",d,40)[0]
+          shentsize,shnum,shstrndx=struct.unpack_from("<HHH",d,58)
+          headers=[struct.unpack_from("<IIQQQQIIQQ",d,shoff+i*shentsize) for i in range(shnum)]
+          names_hdr=headers[shstrndx]
+          names=d[names_hdr[4]:names_hdr[4]+names_hdr[5]]
+          for h in headers:
+              no,typ,flags,addr,off,size,link,info,align,entsize=h
+              end=off+size
+              if off<=pos<end:
+                  name=names[no:names.find(b"\\0",no)].decode(errors="replace")
+                  print(f"Containing section: {name} type={typ} VA=0x{addr:x} file=0x{off:x} size=0x{size:x}")
+          print("Bytes around hit:",d[pos-0x40:pos+0x60].hex())
+          print("Qwords:")
+          for p in range(pos-0x20,pos+0x60,8):
+              print(f"  file+0x{p:x}: 0x{struct.unpack_from('<Q',d,p)[0]:016x}")
+          PY
+          echo "Relocations mentioning the mapped pointer neighborhood:"
+          readelf -rW "$BIN" | grep -Ei '13ad0(2|3|4)[0-9a-f]{2}' || true
       - uses: actions/upload-artifact@v4
         with:
           name: renderlevel-indirect-references
