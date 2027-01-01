@@ -84,7 +84,7 @@ jobs:
                   data, base = sec.data(), sec["sh_addr"]
                   iterator = iter(md.disasm(data, base))
                   for ins in iterator:
-                      if ins.id == ARM64_INS_ADRP and len(ins.operands) >= 2 and ins.operands[1].imm == target_page:
+                      if ins.id == ARM64_INS_ADRP and len(ins.operands) >= 2 and ((ins.address & ~0xfff) + ins.operands[1].imm) == target_page:
                           roots += 1
                           # Consume only the small window after each matching ADRP; avoids retaining millions of instructions.
                           trace_window(ins.address, ins, iterator)
