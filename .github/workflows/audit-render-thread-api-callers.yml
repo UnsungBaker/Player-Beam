@@ -153,6 +153,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: renderlevel-indirect-references
-          path: |\n            ${{ runner.temp }}/renderlevel-indirect-references.txt\n            ${{ runner.temp }}/renderlevel-pointer-context.txt
+          path: |
+            ${{ runner.temp }}/renderlevel-indirect-references.txt
+            ${{ runner.temp }}/renderlevel-pointer-context.txt
           if-no-files-found: error
           retention-days: 14
