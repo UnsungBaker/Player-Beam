@@ -116,9 +116,43 @@ jobs:
           PY
           echo "Relocations mentioning the mapped pointer neighborhood:"
           readelf -rW "$BIN" | grep -Ei '13ad0(2|3|4)[0-9a-f]{2}' || true
+      - name: Map wrapper pointer storage and collect relocation context
+        run: |
+          set -euo pipefail
+          BIN="$RUNNER_TEMP/libminecraftpe.so"
+          OUT="$RUNNER_TEMP/renderlevel-pointer-context.txt"
+          python3 - "$BIN" "$OUT" <<'PY'
+          import struct,sys
+          d=open(sys.argv[1],"rb").read(); out=sys.argv[2]; pos=0xe857d0
+          phoff=struct.unpack_from("<Q",d,32)[0]
+          entsize,num=struct.unpack_from("<HH",d,54)
+          with open(out,"w") as f:
+              f.write("Exact binary already verified by previous step.\\n")
+              f.write(f"Pointer hit file offset=0x{pos:x}; surrounding bytes={d[pos-0x40:pos+0x80].hex()}\\n")
+              for i in range(num):
+                  o=phoff+i*entsize
+                  typ,flags=struct.unpack_from("<II",d,o)
+                  off,va,_,size=struct.unpack_from("<QQQQ",d,o+8)
+                  if typ==1 and off<=pos<off+size:
+                      hitva=va+(pos-off)
+                      f.write(f"Containing PT_LOAD: flags=0x{flags:x} file=0x{off:x} VA=0x{va:x} size=0x{size:x}\\n")
+                      f.write(f"Pointer storage VA=0x{hitva:x}; page=0x{hitva & ~0xfff:x}\\n")
+              f.write("Qwords around pointer hit:\\n")
+              for p in range(pos-0x20,pos+0x80,8):
+                  f.write(f"  file+0x{p:x}: 0x{struct.unpack_from('<Q',d,p)[0]:016x}\\n")
+          PY
+          {
+            echo "=== Sections around file offset 0xe857d0 ==="
+            readelf -SW "$BIN"
+            echo "=== Relocations mentioning candidate code/data pages ==="
+            readelf -rW "$BIN" | grep -Ei 'e857|13ad0|0e857' || true
+            echo "=== Program headers ==="
+            readelf -lW "$BIN"
+          } >> "$OUT"
+          cat "$OUT"
       - uses: actions/upload-artifact@v4
         with:
           name: renderlevel-indirect-references
-          path: ${{ runner.temp }}/renderlevel-indirect-references.txt
+          path: |\n            ${{ runner.temp }}/renderlevel-indirect-references.txt\n            ${{ runner.temp }}/renderlevel-pointer-context.txt
           if-no-files-found: error
           retention-days: 14
