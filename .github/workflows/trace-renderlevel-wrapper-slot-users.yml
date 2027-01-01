@@ -43,13 +43,12 @@ jobs:
           md.detail = True
           hits, roots = [], 0
 
-          def trace_window(root, first, iterator):
+          def trace_window(root, data, base, offset, reg):
               global hits
-              regs = {first.reg_name(first.operands[0].reg): target_page}
+              regs = {md.reg_name(reg): target_page}
               lines = []
-              for cur in iterator:
-                  if len(lines) >= 24 or cur.address != (first.address + 4 * (len(lines) + 1)):
-                      break
+              window = data[offset+4:offset+4+24*4]
+              for cur in md.disasm(window, base+offset+4):
                   ops = cur.operands
                   lines.append(f"0x{cur.address:x}: {cur.mnemonic} {cur.op_str}")
                   if cur.id in (ARM64_INS_ADD, ARM64_INS_SUB) and len(ops) >= 3 and ops[0].type == ARM64_OP_REG and ops[1].type == ARM64_OP_REG and ops[2].type == ARM64_OP_IMM:
@@ -64,16 +63,14 @@ jobs:
                   elif cur.id == ARM64_INS_LDR and len(ops) >= 2 and ops[0].type == ARM64_OP_REG and ops[1].type == ARM64_OP_MEM:
                       dst = cur.reg_name(ops[0].reg)
                       mem = ops[1].mem
-                      base = cur.reg_name(mem.base) if mem.base else ""
-                      if regs.get(base, -1) + mem.disp == slot:
+                      base_reg = cur.reg_name(mem.base) if mem.base else ""
+                      if regs.get(base_reg, -1) + mem.disp == slot:
                           regs[dst] = wrapper
                           hits.append(("LOAD_WRAPPER_SLOT", root, cur.address, list(lines)))
                   elif cur.id in (ARM64_INS_BLR, ARM64_INS_BR) and ops and ops[0].type == ARM64_OP_REG:
                       if regs.get(cur.reg_name(ops[0].reg)) == wrapper:
                           hits.append(("INDIRECT_CALL_WRAPPER", root, cur.address, list(lines)))
                   if cur.id in (ARM64_INS_RET, ARM64_INS_BR): break
-                  if cur.id in (ARM64_INS_BL, ARM64_INS_BLR):
-                      regs = {k:v for k,v in regs.items() if k.startswith("x") and k not in {f"x{i}" for i in range(18)}}
 
           with open(path, "rb") as f:
               elf = ELFFile(f)
@@ -82,12 +79,21 @@ jobs:
                   if not (sec["sh_flags"] & 0x4) or sec["sh_type"] == "SHT_NOBITS":
                       continue
                   data, base = sec.data(), sec["sh_addr"]
-                  iterator = iter(md.disasm(data, base))
-                  for ins in iterator:
-                      if ins.id == ARM64_INS_ADRP and len(ins.operands) >= 2 and ((ins.address & ~0xfff) + ins.operands[1].imm) == target_page:
+                  # Decode ADRP targets directly from their AArch64 instruction words.
+                  # Capstone's printed immediate representation is intentionally not used.
+                  for off in range(0, len(data)-3, 4):
+                      word = int.from_bytes(data[off:off+4], "little")
+                      if (word & 0x9f000000) != 0x90000000:
+                          continue
+                      immlo = (word >> 29) & 3
+                      immhi = (word >> 5) & 0x7ffff
+                      imm21 = (immhi << 2) | immlo
+                      if imm21 & (1 << 20): imm21 -= 1 << 21
+                      pc = base + off
+                      page = (pc & ~0xfff) + (imm21 << 12)
+                      if page == target_page:
                           roots += 1
-                          # Consume only the small window after each matching ADRP; avoids retaining millions of instructions.
-                          trace_window(ins.address, ins, iterator)
+                          trace_window(pc, data, base, off, word & 31)
           out = os.path.join(os.environ["RUNNER_TEMP"], "wrapper-slot-users.txt")
           with open(out, "w") as fp:
               fp.write(f"target_page={target_page:#x} slot={slot:#x} wrapper={wrapper:#x}\n")
