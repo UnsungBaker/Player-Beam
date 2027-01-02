@@ -41,7 +41,7 @@ jobs:
           target_page, slot, wrapper = 0x13ad0000, 0x13ad0080, 0x092acc8c
           md = Cs(CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN)
           md.detail = True
-          hits, roots = [], 0
+          hits, roots, root_samples = [], 0, []
 
           def trace_window(root, data, base, offset, reg):
               global hits
@@ -93,11 +93,20 @@ jobs:
                       page = (pc & ~0xfff) + (imm21 << 12)
                       if page == target_page:
                           roots += 1
-                          trace_window(pc, data, base, off, word & 31)
+                          rd = word & 31
+                          if len(root_samples) < 20:
+                              sample = list(md.disasm(data[off+4:off+4+24*4], pc+4))
+                              root_samples.append((pc, rd, [(x.address, x.mnemonic, x.op_str) for x in sample]))
+                          trace_window(pc, data, base, off, rd)
           out = os.path.join(os.environ["RUNNER_TEMP"], "wrapper-slot-users.txt")
           with open(out, "w") as fp:
               fp.write(f"target_page={target_page:#x} slot={slot:#x} wrapper={wrapper:#x}\n")
               fp.write(f"ADRP_roots={roots} candidate_traces={len(hits)}\n")
+              fp.write("\\nFIRST ROOT WINDOWS (diagnostic only):\\n")
+              for root, rd, sample in root_samples:
+                  fp.write(f"\\nADRP=0x{root:x} rd=x{rd}\\n")
+                  for address, mnemonic, op_str in sample:
+                      fp.write(f"0x{address:x}: {mnemonic} {op_str}\\n")
               for kind, root, at, lines in hits:
                   fp.write(f"\n{kind} root={root:#x} event={at:#x}\n" + "\n".join(lines) + "\n")
               fp.write("\nLIMITS: bounded local register trace; no proof of object ownership or render-thread identity.\n")
