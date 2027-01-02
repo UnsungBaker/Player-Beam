@@ -45,7 +45,7 @@ jobs:
 
           def trace_window(root, data, base, offset, reg):
               global hits
-              regs = {md.reg_name(reg): target_page}
+              regs = {f'x{reg}': target_page} if reg < 31 else {}
               lines = []
               window = data[offset+4:offset+4+24*4]
               for cur in md.disasm(window, base+offset+4):
